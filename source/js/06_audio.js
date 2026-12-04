@@ -199,6 +199,34 @@ function createAudioEngine() {
     },
     uiClick() {
       playTone('triangle', 520, 740, 0.07, 0.14);
+    },
+    bowRelease(heavy) {
+      playTone('triangle', heavy ? 190 : 280, heavy ? 85 : 130, 0.18, heavy ? 0.24 : 0.16);
+      playNoise(0.14, heavy ? 1600 : 2400, 520, 'bandpass', 2.2, 0.20);
+    },
+    magicCast(elem) {
+      if (elem === 'lightning') {
+        playTone('sawtooth', 880, 240, 0.16, 0.18);
+        playNoise(0.12, 3200, 900, 'highpass', 1.6, 0.20);
+      } else if (elem === 'ice') {
+        playTone('sine', 1240, 1760, 0.22, 0.14);
+        playNoise(0.16, 2600, 1100, 'bandpass', 3.0, 0.14);
+      } else if (elem === 'water') {
+        playNoise(0.24, 900, 280, 'bandpass', 1.8, 0.20);
+        playTone('sine', 420, 220, 0.18, 0.12);
+      } else {
+        playTone('sawtooth', 160, 70, 0.26, 0.22);
+        playNoise(0.24, 720, 160, 'lowpass', 1.2, 0.26);
+      }
+    },
+    statusProc(kind) {
+      if (kind === 'ice') { playTone('sine', 1480, 920, 0.35, 0.20); playTone('sine', 2100, 1850, 0.28, 0.14, 0.04); }
+      else if (kind === 'vine') { playNoise(0.28, 840, 240, 'bandpass', 1.6, 0.22); playTone('triangle', 220, 110, 0.26, 0.16); }
+      else { playTone('square', 960, 340, 0.10, 0.16); }
+    },
+    cardSelect() {
+      playTone('triangle', 440, 660, 0.28, 0.18, 0);
+      playTone('sine', 660, 990, 0.32, 0.16, 0.06);
     }
   };
 }

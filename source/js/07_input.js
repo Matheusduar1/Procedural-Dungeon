@@ -34,7 +34,8 @@ function createInputManager(canvas) {
     mute: false,
     perfToggle: false,
     camPose: 0, // 1..6 fixed critic camera poses
-    navUp: false, navDown: false, navConfirm: false, navBack: false,
+    navUp: false, navDown: false, navLeft: false, navRight: false, navConfirm: false, navBack: false,
+    pickCard: 0,
     gamepadConnected: false,
     gamepadName: '',
     mode: 'kb'
@@ -158,8 +159,11 @@ function createInputManager(canvas) {
 
     let navUp = keyPressed('ArrowUp') || keyPressed('KeyW');
     let navDown = keyPressed('ArrowDown') || keyPressed('KeyS');
+    let navLeft = keyPressed('ArrowLeft') || keyPressed('KeyA');
+    let navRight = keyPressed('ArrowRight') || keyPressed('KeyD');
     let navConfirm = keyPressed('Enter') || keyPressed('Space');
     let navBack = keyPressed('Escape');
+    let pickCard = keyPressed('Digit1') ? 1 : (keyPressed('Digit2') ? 2 : (keyPressed('Digit3') ? 3 : 0));
 
     mouseClickM = false;
 
@@ -212,6 +216,8 @@ function createInputManager(canvas) {
       if (stickNavCooldown > 0) stickNavCooldown -= dt;
       if (gpJust(12) || (ax1 < -0.55 && stickNavCooldown <= 0)) { navUp = true; stickNavCooldown = 0.22; }
       if (gpJust(13) || (ax1 >  0.55 && stickNavCooldown <= 0)) { navDown = true; stickNavCooldown = 0.22; }
+      if (gpJust(14) || (ax0 < -0.55 && stickNavCooldown <= 0)) { navLeft = true; stickNavCooldown = 0.22; }
+      if (gpJust(15) || (ax0 >  0.55 && stickNavCooldown <= 0)) { navRight = true; stickNavCooldown = 0.22; }
       if (gpJust(0)) navConfirm = true;
       if (gpJust(1) || gpJust(9)) navBack = true;
 
@@ -236,8 +242,8 @@ function createInputManager(canvas) {
     state.mute = mute;
     state.perfToggle = perfToggle;
     state.camPose = camPose;
-    state.navUp = navUp; state.navDown = navDown;
-    state.navConfirm = navConfirm; state.navBack = navBack;
+    state.navUp = navUp; state.navDown = navDown; state.navLeft = navLeft; state.navRight = navRight;
+    state.navConfirm = navConfirm; state.navBack = navBack; state.pickCard = pickCard;
     state.gamepadConnected = gamepadConnected;
     state.gamepadName = gamepadName;
     state.mode = lastInputMode;
@@ -269,7 +275,10 @@ function createInputManager(canvas) {
 
   function requestLock() {
     if (canvas.requestPointerLock && document.pointerLockElement !== canvas) {
-      try { canvas.requestPointerLock(); } catch (_) {}
+      try {
+        const p = canvas.requestPointerLock();
+        if (p && p.catch) p.catch(() => {});
+      } catch (_) {}
     }
   }
   function releaseLock() {

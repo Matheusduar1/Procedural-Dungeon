@@ -56,12 +56,13 @@ html,body{width:100%;height:100%;overflow:hidden;background:#050609;color:#e8dfd
 #reticle::before{inset:0;border:1.5px solid rgba(255,244,210,.88);box-shadow:0 0 8px rgba(255,212,120,.75),inset 0 0 4px rgba(0,0,0,.8)}
 #reticle::after{inset:5.5px;background:#fffaf0;box-shadow:0 0 6px #ffe399}
 
-#hints{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-family:system-ui,sans-serif;font-size:10px;letter-spacing:.09em;color:rgba(214,204,186,.52);background:linear-gradient(90deg,transparent,rgba(6,6,10,.45) 14%,rgba(6,6,10,.45) 86%,transparent);padding:3px 20px;white-space:nowrap}
+#hints{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);font-family:system-ui,sans-serif;font-size:9px;letter-spacing:.08em;color:rgba(222,212,194,.76);opacity:.62;background:linear-gradient(90deg,transparent,rgba(6,6,10,.38) 14%,rgba(6,6,10,.38) 86%,transparent);padding:2px 16px;white-space:nowrap}
 #perf{position:fixed;bottom:10px;left:14px;font-family:monospace;font-size:11px;color:#a5f0c0;background:rgba(0,0,0,.72);padding:3px 7px;border:1px solid rgba(130,220,160,.3);display:none;pointer-events:none}
 
-/* MENUS — Frameless Atmospheric Dark-Fantasy Souls Composition */
+/* MENUS — Editorial Asymmetric Dark-Fantasy Souls Composition */
 .overlay{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(5,5,9,.52) 0%,rgba(5,5,9,.38) 44%,rgba(3,3,7,.84) 100%)}
-.title-wrap{width:min(640px,92vw);padding:36px 28px;text-align:center;background:radial-gradient(ellipse at center,rgba(6,5,10,.72) 0%,rgba(6,5,10,.36) 55%,transparent 82%)}
+#menu-title{align-items:flex-end;padding-right:7vw;background:radial-gradient(ellipse at 32% 52%,rgba(5,5,9,.08) 0%,rgba(5,5,9,.36) 54%,rgba(3,3,7,.76) 100%)}
+.title-wrap{width:min(540px,88vw);padding:34px 26px;text-align:center;background:radial-gradient(ellipse at center,rgba(6,5,10,.66) 0%,rgba(6,5,10,.34) 58%,transparent 84%)}
 .card{width:min(460px,90vw);padding:32px 34px;background:rgba(10,9,14,.88);border-top:1px solid rgba(212,174,108,.55);border-bottom:1px solid rgba(212,174,108,.55);box-shadow:0 24px 60px rgba(0,0,0,.85);text-align:center}
 .card.wide{width:min(680px,92vw)}
 h1{font-size:40px;letter-spacing:.28em;color:#f4dfb4;text-transform:uppercase;font-weight:400;text-shadow:0 4px 26px rgba(0,0,0,.98),0 2px 10px #000,0 0 28px rgba(255,148,54,.32)}
@@ -84,8 +85,26 @@ button.primary{border-color:rgba(244,186,86,.74);background:linear-gradient(90de
 .opt-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08);font-family:system-ui,sans-serif;font-size:13px;color:#dfd6c7}
 .opt-row input[type=range]{width:165px;accent-color:#e8aa46}
 .opt-row select{background:#18161d;color:#f2e6d2;border:1px solid rgba(208,174,114,.45);padding:5px 10px}
+.cls-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:420px;margin:0 auto 10px}
+.cls-btn{padding:8px 6px;font-size:11px;letter-spacing:.12em}
+.cls-btn.sel{border-color:#ffd06b;background:linear-gradient(90deg,rgba(48,26,18,.6),rgba(116,52,24,.92),rgba(48,26,18,.6));color:#fff5dc}
+.cls-btn::before,.cls-btn::after{display:none}
+#class-desc{font-family:system-ui,sans-serif;font-size:11px;color:#d6c7ae;margin-bottom:16px;min-height:16px}
+.wep-pill{display:inline-flex;align-items:center;padding:4px 10px;background:rgba(12,10,16,.84);border:1px solid rgba(196,162,102,.46);color:#e8d7b8;font-size:10px;letter-spacing:.10em}
+#menu-cards{background:radial-gradient(ellipse at center,rgba(6,5,10,.72),rgba(3,3,7,.92))}
+.cards-wrap{width:min(860px,94vw);text-align:center}
+.cards-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+.r-card{cursor:pointer;text-align:left;padding:16px 16px;background:linear-gradient(180deg,rgba(20,16,22,.94),rgba(10,8,14,.96));border:1px solid rgba(212,174,108,.48);box-shadow:0 14px 34px rgba(0,0,0,.8);display:flex;flex-direction:column;gap:8px;min-height:132px;transition:transform .14s,border-color .14s}
+.r-card::before,.r-card::after{display:none}
+.r-card:hover,.r-card.focus{transform:translateY(-4px);border-color:#ffd26e;background:linear-gradient(180deg,rgba(46,24,22,.95),rgba(16,10,14,.97))}
+.c-tag{font-family:system-ui,sans-serif;font-size:10px;letter-spacing:.18em;color:#ffd06b}
+.c-title{font-family:Georgia,serif;font-size:15px;letter-spacing:.12em;color:#f6e7cb;text-transform:uppercase}
+.c-desc{font-family:system-ui,sans-serif;font-size:12px;line-height:1.45;color:#cfc2ac;flex:1}
+.c-key{font-family:system-ui,sans-serif;font-size:10px;letter-spacing:.14em;color:#a89a82;margin-top:4px}
+@media(max-width:680px){.cards-grid{grid-template-columns:1fr}}
 .dead-title{font-size:48px;letter-spacing:.34em;color:#b82022;text-shadow:0 0 32px rgba(210,20,20,.65);margin-bottom:12px}
 #dead-stats{font-family:system-ui,sans-serif;font-size:13px;color:#cbbda8;margin-bottom:24px;letter-spacing:.08em}
+@media(max-height:540px){.card{padding:14px 20px}.card h1{font-size:24px}.card .subtitle{margin:4px 0 10px}.ctrl-grid{gap:10px;margin-bottom:10px;font-size:11px}.ctrl-row{padding:2px 0}button{padding:7px 16px;font-size:11px}}
 </style>
 </head>
 <body>
@@ -97,6 +116,7 @@ button.primary{border-color:rgba(244,186,86,.74);background:linear-gradient(90de
     <div class="bar-wrap sp"><div id="sp-trail" class="bar-trail"></div><div id="sp-fill" class="bar-fill"></div></div>
     <div class="bar-meta">
       <span class="flask-pill"><svg class="flask-ico" viewBox="0 0 14 16"><path fill="#f5c65d" d="M5 1h4v2H8v2.2l3.8 5.4A2.5 2.5 0 0 1 9.7 15H4.3a2.5 2.5 0 0 1-2.1-4.4L6 5.2V3H5V1z"/></svg>FRASCO <span id="flask-count">3/3</span></span>
+      <span id="weapon-badge" class="wep-pill">Espada Longa</span>
     </div>
   </div>
   <div id="door-banner" class="door-banner locked">PORTA SELADA</div>
@@ -123,6 +143,12 @@ button.primary{border-color:rgba(244,186,86,.74);background:linear-gradient(90de
     <h1>Cripta Procedural</h1>
     <div class="subtitle">Combate Souls 3D · Espada, Escudo &amp; Masmorra Procedural</div>
     <div class="rule"></div>
+    <div class="cls-row">
+      <button id="cls-warrior" class="cls-btn sel">Guerreiro</button>
+      <button id="cls-mage" class="cls-btn">Mago</button>
+      <button id="cls-archer" class="cls-btn">Arqueiro</button>
+    </div>
+    <div id="class-desc">Armadura pesada, espada e escudo ou armas colossais de duas mãos.</div>
     <div class="btn-list">
       <button id="btn-play" class="primary focus">Entrar na Masmorra</button>
       <button id="btn-new-seed">Nova Semente Aleatória</button>
@@ -191,11 +217,23 @@ button.primary{border-color:rgba(244,186,86,.74);background:linear-gradient(90de
     <div class="opt-row"><span>Volume do Som</span><input id="opt-vol" type="range" min="0" max="1" step="0.05" value="0.72"></div>
     <div class="opt-row"><span>Sensibilidade da Câmera</span><input id="opt-sens" type="range" min="0.4" max="2.2" step="0.1" value="1.0"></div>
     <div class="opt-row"><span>Qualidade Gráfica</span>
-      <select id="opt-qual"><option value="2" selected>Alta</option><option value="1">Média</option><option value="0">Baixa</option></select>
+      <select id="opt-qual"><option value="2" selected>Alta</option><option value="1">Média</option><option value="0">Baixa</option><option value="-1">Super Baixo (Desempenho Máx.)</option></select>
     </div>
     <div class="opt-row"><span>Mostrar Desempenho (FPS)</span><input id="opt-perf" type="checkbox"></div>
     <div class="rule"></div>
     <button id="btn-back-opt" class="primary focus">Voltar</button>
+  </div>
+</div>
+
+<div id="menu-cards" class="overlay">
+  <div class="cards-wrap">
+    <h1>Dádiva da Cripta</h1>
+    <div class="subtitle">Escolha 1 de 3 recompensas para a próxima sala</div>
+    <div class="cards-grid">
+      <button id="card-0" class="r-card focus"></button>
+      <button id="card-1" class="r-card"></button>
+      <button id="card-2" class="r-card"></button>
+    </div>
   </div>
 </div>
 
