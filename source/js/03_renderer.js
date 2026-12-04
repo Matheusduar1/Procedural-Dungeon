@@ -52,13 +52,14 @@ function createRenderer(canvas) {
     'uVP', 'uModel', 'uLightVP', 'uTime', 'uCamPos', 'uSunDir', 'uSunCol',
     'uSkyCol', 'uGroundCol', 'uFogCol', 'uFogDens', 'uHitFlash', 'uTint',
     'uRoomHalfW', 'uRoomHalfD', 'uWetness', 'uDoorOpen', 'uActors',
-    'uNumLights', 'uLightPos', 'uLightCol', 'uShadowMap', 'uShadowTexel'
+    'uNumProps', 'uProps',
+    'uNumLights', 'uLightPos', 'uLightCol', 'uShadowMap', 'uShadowTexel', 'uLowGfx'
   ]);
   const uFx = uLocs(progFx, ['uVP']);
   const uExt = uLocs(progBloomExt, ['uTex']);
   const uBlur = uLocs(progBloomBlur, ['uTex', 'uDir']);
   const uComp = uLocs(progComp, [
-    'uScene', 'uBloom', 'uTexel', 'uExposure', 'uBloomStrength', 'uDamagePulse', 'uFade'
+    'uScene', 'uBloom', 'uTexel', 'uExposure', 'uBloomStrength', 'uDamagePulse', 'uFade', 'uLowGfx'
   ]);
 
   // Empty VAO for fullscreen triangle passes
@@ -106,7 +107,7 @@ function createRenderer(canvas) {
   let width = 1, height = 1, bloomW = 1, bloomH = 1;
   let sceneFbo = null, sceneTex = null, sceneDepth = null;
   let bloomFboA = null, bloomTexA = null, bloomFboB = null, bloomTexB = null;
-  let qualityScale = 1.0;
+  let qualityScale = 1.0, lowGfx = 0;
 
   function makeColorTex(w, h) {
     const t = gl.createTexture();
@@ -122,8 +123,9 @@ function createRenderer(canvas) {
   }
 
   function resize(cssW, cssH, dpr) {
-    const rw = Math.max(320, Math.floor(cssW * dpr * qualityScale));
-    const rh = Math.max(180, Math.floor(cssH * dpr * qualityScale));
+    const effDpr = lowGfx > 0.5 ? 1 : dpr;
+    const rw = Math.max(320, Math.floor(cssW * effDpr * qualityScale));
+    const rh = Math.max(180, Math.floor(cssH * effDpr * qualityScale));
     if (rw === width && rh === height && sceneFbo) return;
     width = rw; height = rh;
     canvas.width = rw; canvas.height = rh;
@@ -159,10 +161,13 @@ function createRenderer(canvas) {
   }
 
   function setQuality(q) {
-    // 0 = low, 1 = medium, 2 = high
-    qualityScale = q === 0 ? 0.65 : q === 1 ? 0.85 : 1.0;
-    const targetSh = q === 0 ? 512 : q === 1 ? 768 : 1024;
-    if (targetSh !== shadowSize) createShadowFbo(targetSh);
+    // -1 = super low, 0 = low, 1 = medium, 2 = high
+    lowGfx = q < 0 ? 1 : 0;
+    qualityScale = q < 0 ? 0.50 : (q === 0 ? 0.65 : (q === 1 ? 0.85 : 1.0));
+    if (!lowGfx) {
+      const targetSh = q === 0 ? 512 : (q === 1 ? 768 : 1024);
+      if (targetSh !== shadowSize) createShadowFbo(targetSh);
+    }
     width = 0; // force resize on next frame
   }
 
@@ -176,6 +181,7 @@ function createRenderer(canvas) {
   const lightPosArr = new Float32Array(8 * 4);
   const lightColArr = new Float32Array(8 * 4);
   const actorsArr = new Float32Array(2 * 4);
+  const propArr = new Float32Array(12 * 4);
   const camRight = new Float32Array(3);
   const camUp = new Float32Array(3);
   const camPos = new Float32Array(3);
@@ -299,23 +305,30 @@ function createRenderer(canvas) {
     m4Mul(matLightVP, matLightProj, matLightView);
 
     // --- PASS 1: SHADOW MAP ---
-    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-    gl.viewport(0, 0, shadowSize, shadowSize);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.enable(gl.CULL_FACE);
-    gl.cullFace(gl.FRONT);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (!lowGfx) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+      gl.viewport(0, 0, shadowSize, shadowSize);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.FRONT);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    gl.useProgram(progShadow);
-    gl.uniformMatrix4fv(uShadow.uLightVP, false, matLightVP);
-    for (let i = 0; i < drawCount; i++) {
-      if (!drawShadowCast[i]) continue;
-      const m = drawMeshes[i];
-      gl.uniformMatrix4fv(uShadow.uModel, false, drawMats[i]);
-      gl.bindVertexArray(m.vao);
-      gl.drawElements(gl.TRIANGLES, m.count, m.indexType, 0);
+      gl.useProgram(progShadow);
+      gl.uniformMatrix4fv(uShadow.uLightVP, false, matLightVP);
+      for (let i = 0; i < drawCount; i++) {
+        if (!drawShadowCast[i]) continue;
+        const m = drawMeshes[i];
+        gl.uniformMatrix4fv(uShadow.uModel, false, drawMats[i]);
+        gl.bindVertexArray(m.vao);
+        gl.drawElements(gl.TRIANGLES, m.count, m.indexType, 0);
+      }
+    } else {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.enable(gl.CULL_FACE);
     }
 
     // --- PASS 2: HDR SCENE PASS ---
@@ -341,9 +354,12 @@ function createRenderer(canvas) {
     gl.uniform1f(uMain.uWetness, env.wetness);
     gl.uniform1f(uMain.uDoorOpen, env.doorOpen || 0);
     gl.uniform4fv(uMain.uActors, actorsArr);
+    gl.uniform1i(uMain.uNumProps, env.numProps || 0);
+    gl.uniform4fv(uMain.uProps, propArr);
     gl.uniform1i(uMain.uNumLights, env.numLights);
     gl.uniform4fv(uMain.uLightPos, lightPosArr);
     gl.uniform4fv(uMain.uLightCol, lightColArr);
+    gl.uniform1f(uMain.uLowGfx, lowGfx);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, shadowTex);
@@ -381,27 +397,29 @@ function createRenderer(canvas) {
     gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(emptyVao);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
-    gl.viewport(0, 0, bloomW, bloomH);
-    gl.useProgram(progBloomExt);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, sceneTex);
-    gl.uniform1i(uExt.uTex, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-    gl.useProgram(progBloomBlur);
-    gl.uniform1i(uBlur.uTex, 0);
-    for (let k = 0; k < 2; k++) {
-      const spread = 1.0 + k * 0.7;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
-      gl.bindTexture(gl.TEXTURE_2D, bloomTexA);
-      gl.uniform2f(uBlur.uDir, spread / bloomW, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
+    if (!lowGfx) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
-      gl.bindTexture(gl.TEXTURE_2D, bloomTexB);
-      gl.uniform2f(uBlur.uDir, 0, spread / bloomH);
+      gl.viewport(0, 0, bloomW, bloomH);
+      gl.useProgram(progBloomExt);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, sceneTex);
+      gl.uniform1i(uExt.uTex, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.useProgram(progBloomBlur);
+      gl.uniform1i(uBlur.uTex, 0);
+      for (let k = 0; k < 2; k++) {
+        const spread = 1.0 + k * 0.7;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboB);
+        gl.bindTexture(gl.TEXTURE_2D, bloomTexA);
+        gl.uniform2f(uBlur.uDir, spread / bloomW, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, bloomFboA);
+        gl.bindTexture(gl.TEXTURE_2D, bloomTexB);
+        gl.uniform2f(uBlur.uDir, 0, spread / bloomH);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
     }
 
     // --- PASS 4: COMPOSITE + ACES + FXAA ---
@@ -416,15 +434,16 @@ function createRenderer(canvas) {
     gl.uniform1i(uComp.uBloom, 1);
     gl.uniform2f(uComp.uTexel, 1 / width, 1 / height);
     gl.uniform1f(uComp.uExposure, env.exposure || 1.15);
-    gl.uniform1f(uComp.uBloomStrength, env.bloomStrength || 0.45);
+    gl.uniform1f(uComp.uBloomStrength, lowGfx ? 0.0 : (env.bloomStrength || 0.45));
     gl.uniform1f(uComp.uDamagePulse, env.damagePulse || 0);
     gl.uniform1f(uComp.uFade, env.fade || 0);
+    gl.uniform1f(uComp.uLowGfx, lowGfx);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   return {
-    gl, resize, setQuality, beginFrame, submitMesh, setCameraBasis, pushSprite, pushFlame, pushStreak, pushQuadFx,
-    renderFrame, lightPosArr, lightColArr, actorsArr, matVP,
+    gl, resize, setQuality, isLowGfx: () => lowGfx > 0.5, beginFrame, submitMesh, setCameraBasis, pushSprite, pushFlame, pushStreak, pushQuadFx,
+    renderFrame, lightPosArr, lightColArr, actorsArr, propArr, matVP,
     getSize: () => [width, height]
   };
 }

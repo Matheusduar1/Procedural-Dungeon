@@ -16,7 +16,7 @@ const INTERNAL_MAP = [
   ['MAT_FABRIC', '_M3'], ['MAT_STONE', '_M0'], ['MAT_METAL', '_M1'], ['MAT_WOOD', '_M2'],
   ['addHeaterShield', '_aHS'], ['addGothicArch', '_aGA'], ['addTaperBox', '_aTB'],
   ['addRotZBox', '_aRB'], ['addCylinder', '_aCY'], ['addSphere', '_aSP'],
-  ['addLathe', '_aLA'], ['addSword', '_aSW'], ['addChain', '_aCH'],
+  ['addLathe', '_aLA'], ['addOpenLathe', '_aOL'], ['addSword', '_aSW'], ['addChain', '_aCH'],
   ['addQuad', '_aQD'], ['addTri', '_aTR'], ['addBox', '_aBX'], ['pushVert', '_pV'],
   ['createMeshBuilder', '_cMB'], ['disposeMesh', '_dM'],
   ['m4Perspective', '_mP'], ['m4TransformPoint', '_mTP'], ['m4Translate', '_mT'],
@@ -26,7 +26,7 @@ const INTERNAL_MAP = [
   ['submitMesh', '_sM'], ['pushQuadFx', '_pQ'], ['pushSprite', '_pS'],
   ['setCameraBasis', '_sCB'], ['spawnParticle', '_spP'], ['spawnBurst', '_spB'],
   ['resolveCollision', '_rC'], ['clampCamera', '_cC'],
-  ['lightPosArr', '_lPA'], ['lightColArr', '_lCA'], ['actorsArr', '_aAA'],
+  ['lightPosArr', '_lPA'], ['lightColArr', '_lCA'], ['actorsArr', '_aAA'], ['propArr', '_pAr'],
   ['drawCharacter', '_dCh'], ['createWarriorMeshes', '_cWM'], ['createProceduralEnemy', '_cPE'],
   ['generateDungeonRoom', '_gDR'], ['createAudioEngine', '_cAE'], ['createInputManager', '_cIM'],
   ['createRenderer', '_cRN'], ['createRng', '_cRG'], ['smoothstep', '_smS'],
@@ -82,7 +82,11 @@ const INTERNAL_MAP = [
   ['VS_SHADOW', '_VS0'], ['FS_SHADOW', '_FS0'], ['VS_MAIN', '_VS1'], ['FS_MAIN', '_FS1'],
   ['VS_FX', '_VS2'], ['FS_FX', '_FS2'], ['VS_POST', '_VS3'],
   ['FS_BLOOM_EXTRACT', '_FS3'], ['FS_BLOOM_BLUR', '_FS4'], ['FS_COMPOSITE', '_FS5'],
-  ['BIOMES', '_BM'], ['DEG2RAD', '_D2R'], ['clamp', '_cl']
+  ['BIOMES', '_BM'], ['DEG2RAD', '_D2R'], ['clamp', '_cl'],
+  ['createHeroMeshes', '_cHM'], ['addVineCoil', '_aVC'], ['addIcePrison', '_aIP'],
+  ['spawnPlayerProjectile', '_sPP'], ['pendingCardDraft', '_pCD'], ['applyPlayerClass', '_aPC'],
+  ['rollRoomCards', '_rRC'], ['openCardDraft', '_oCD'], ['forceBlockTimer', '_fBT'],
+  ['frostStacks', '_frS'], ['vineStacks', '_vnS'], ['atkSpdMul', '_aSM']
 ];
 
 // Global Math & TypedArray aliases prepended cleanly (zero allocation, faster & much smaller!)
