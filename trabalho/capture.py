@@ -14,7 +14,7 @@ import aiohttp
 ROOT = Path(__file__).resolve().parent.parent
 HTML_URL = (ROOT / "index.html").as_uri()
 OUT_DIR = Path(__file__).resolve().parent / "renders"
-ROUND = sys.argv[1] if len(sys.argv) > 1 else "r9"
+ROUND = sys.argv[1] if len(sys.argv) > 1 else "r11"
 ROUND_DIR = OUT_DIR / ROUND
 ROUND_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -56,7 +56,7 @@ async def run():
             "--enable-webgl",
             "--ignore-gpu-blocklist",
             "--no-sandbox",
-            "--window-size=1280,720",
+            "--window-size=1920,1080",
             "about:blank",
         ],
         stdout=subprocess.DEVNULL,
@@ -112,7 +112,7 @@ async def run():
                 await send("Page.enable")
                 await send("Runtime.enable")
                 await send("Emulation.setDeviceMetricsOverride", {
-                    "width": 1280, "height": 720, "deviceScaleFactor": 1, "mobile": False
+                    "width": 1920, "height": 1080, "deviceScaleFactor": 1, "mobile": False
                 })
                 await send("Page.navigate", {"url": HTML_URL})
 

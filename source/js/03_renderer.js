@@ -59,7 +59,8 @@ function createRenderer(canvas) {
   const uExt = uLocs(progBloomExt, ['uTex']);
   const uBlur = uLocs(progBloomBlur, ['uTex', 'uDir']);
   const uComp = uLocs(progComp, [
-    'uScene', 'uBloom', 'uTexel', 'uExposure', 'uBloomStrength', 'uDamagePulse', 'uFade', 'uLowGfx'
+    'uScene', 'uBloom', 'uDepth', 'uTexel', 'uNear', 'uFar',
+    'uExposure', 'uBloomStrength', 'uDamagePulse', 'uFade', 'uLowGfx'
   ]);
 
   // Empty VAO for fullscreen triangle passes
@@ -80,6 +81,17 @@ function createRenderer(canvas) {
   gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 28);
   gl.bindVertexArray(null);
 
+  function makeDepthTex(w, h) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, w, h, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
   // Shadow map FBO (1024x1024 depth texture)
   let shadowSize = 1024;
   let shadowFbo = null, shadowTex = null;
@@ -87,13 +99,7 @@ function createRenderer(canvas) {
   function createShadowFbo(size) {
     if (shadowFbo) { gl.deleteFramebuffer(shadowFbo); gl.deleteTexture(shadowTex); }
     shadowSize = size;
-    shadowTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    shadowTex = makeDepthTex(size, size);
     shadowFbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
@@ -133,19 +139,17 @@ function createRenderer(canvas) {
     bloomH = Math.max(72, rh >> 2);
 
     if (sceneFbo) {
-      gl.deleteFramebuffer(sceneFbo); gl.deleteTexture(sceneTex); gl.deleteRenderbuffer(sceneDepth);
+      gl.deleteFramebuffer(sceneFbo); gl.deleteTexture(sceneTex); gl.deleteTexture(sceneDepth);
       gl.deleteFramebuffer(bloomFboA); gl.deleteTexture(bloomTexA);
       gl.deleteFramebuffer(bloomFboB); gl.deleteTexture(bloomTexB);
     }
 
     sceneTex = makeColorTex(width, height);
-    sceneDepth = gl.createRenderbuffer();
-    gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+    sceneDepth = makeDepthTex(width, height);
     sceneFbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sceneTex, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepth);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, sceneDepth, 0);
 
     bloomTexA = makeColorTex(bloomW, bloomH);
     bloomFboA = gl.createFramebuffer();
@@ -422,7 +426,7 @@ function createRenderer(canvas) {
       }
     }
 
-    // --- PASS 4: COMPOSITE + ACES + FXAA ---
+    // --- PASS 4: COMPOSITE + SSAO + ACES + FXAA + CAS + IGN DITHER ---
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, width, height);
     gl.useProgram(progComp);
@@ -432,13 +436,20 @@ function createRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, bloomTexA);
     gl.uniform1i(uComp.uBloom, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, sceneDepth);
+    gl.uniform1i(uComp.uDepth, 2);
     gl.uniform2f(uComp.uTexel, 1 / width, 1 / height);
+    gl.uniform1f(uComp.uNear, 0.18);
+    gl.uniform1f(uComp.uFar, 95.0);
     gl.uniform1f(uComp.uExposure, env.exposure || 1.15);
     gl.uniform1f(uComp.uBloomStrength, lowGfx ? 0.0 : (env.bloomStrength || 0.45));
     gl.uniform1f(uComp.uDamagePulse, env.damagePulse || 0);
     gl.uniform1f(uComp.uFade, env.fade || 0);
     gl.uniform1f(uComp.uLowGfx, lowGfx);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   return {
