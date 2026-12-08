@@ -105,6 +105,7 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
   const cmb = createMeshBuilder(); // Separate ceiling roof (castShadow=false so skylight casts real shadows!)
   const colliders = [];
   const torches = [];
+  const candles = [];
   const lightShafts = [];
 
   const st = biome.stone;
@@ -112,6 +113,45 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
   const tr = biome.trim;
   const mt = biome.metal;
   const bn = biome.banner;
+  const waxCol = [0.76, 0.68, 0.52];
+  const darkIron = [0.08, 0.08, 0.10];
+
+  // Curved 3D extruded Gothic vault rib helper (correct outward CCW winding on all 4 faces)
+  function addRibArc(b, x0, y0, z0, x1, y1, z1, rise, hw, hh, segs, col, mat) {
+    const dx = x1 - x0, dz = z1 - z0;
+    const hLen = Math.hypot(dx, dz) || 1;
+    const rx = -dz / hLen * hw, rz = dx / hLen * hw;
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs, t1 = (i + 1) / segs;
+      const ax = lerp(x0, x1, t0), az = lerp(z0, z1, t0);
+      const ay = lerp(y0, y1, t0) + Math.sin(t0 * PI) * rise;
+      const bx = lerp(x0, x1, t1), bz = lerp(z0, z1, t1);
+      const by = lerp(y0, y1, t1) + Math.sin(t1 * PI) * rise;
+      const sh = (i % 2 === 0) ? 1.0 : 0.90;
+      const cr = col[0] * sh, cg = col[1] * sh, cb = col[2] * sh;
+      // Bottom (-Y), Right (+R), Left (-R), Top (+Y)
+      b.addQuad(ax-rx, ay-hh, az-rz, bx-rx, by-hh, bz-rz, bx+rx, by-hh, bz+rz, ax+rx, ay-hh, az+rz, cr, cg, cb, mat);
+      b.addQuad(ax+rx, ay-hh, az+rz, bx+rx, by-hh, bz+rz, bx+rx, by+hh, bz+rz, ax+rx, ay+hh, az+rz, cr, cg, cb, mat);
+      b.addQuad(ax-rx, ay+hh, az-rz, bx-rx, by+hh, bz-rz, bx-rx, by-hh, bz-rz, ax-rx, ay-hh, az-rz, cr, cg, cb, mat);
+      b.addQuad(ax+rx, ay+hh, az+rz, bx+rx, by+hh, bz+rz, bx-rx, by+hh, bz-rz, ax-rx, ay+hh, az-rz, cr, cg, cb, mat);
+    }
+  }
+
+  // Grounded alcove melted-wax candle cluster with warm micro-flames
+  function addCandleCluster(cx, cy, cz, count) {
+    mb.addCylinder(cx, cy, cz, 0.22, 0.19, 0.035, 8, darkIron, MAT_CREATURE);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * TAU + 0.4;
+      const rad = i === 0 ? 0.0 : 0.095;
+      const ox = cx + Math.cos(a) * rad, oz = cz + Math.sin(a) * rad;
+      const ch = 0.14 + ((i * 7) % 5) * 0.042;
+      const cw = 0.026 + (i === 0 ? 0.008 : 0);
+      mb.addCylinder(ox, cy + 0.03, oz, cw * 1.45, cw * 1.05, 0.035, 6, waxCol, MAT_WOOD);
+      mb.addCylinder(ox, cy + 0.05, oz, cw, cw * 0.92, ch, 7, waxCol, MAT_WOOD);
+      mb.addBox(ox, cy + 0.05 + ch + 0.012, oz, 0.008, 0.024, 0.008, darkIron, MAT_CREATURE);
+      candles.push({ x: ox, y: cy + 0.05 + ch + 0.018, z: oz, col: biome.torch });
+    }
+  }
 
   // 1. Arena Flagstone Floor
   mb.addBox(0, -0.25, 0, halfW * 2 + 2, 0.5, halfD * 2 + 2, fl, MAT_STONE);
@@ -140,18 +180,14 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     mb.addBox(0, 0.008, 0, 3.1, 0.016, halfD * 1.85, [tr[0] * 0.82, tr[1] * 0.82, tr[2] * 0.88], MAT_STONE);
   }
 
-  // Thin Flush Woven Runner Carpet (respects octagonal dais steps cleanly — ZERO extruded board!)
+  // Thin Continuous Flush Woven Runner Carpet (single seamless strip — ZERO segmented brightness seams!)
   if (layoutType !== 1 && layoutType !== 4) {
     const carpetW = 2.26;
     const addRunner = (z0, z1, cy) => {
-      const segs = 3, segLen = (z1 - z0) / segs;
-      for (let i = 0; i < segs; i++) {
-        const cz = z0 + (i + 0.5) * segLen;
-        const shade = 0.86 + (i % 2) * 0.10;
-        mb.addBox(0, cy, cz, carpetW, 0.006, segLen + 0.01, [bn[0]*shade, bn[1]*shade, bn[2]*shade], MAT_FABRIC);
-        mb.addBox(-carpetW * 0.45, cy + 0.002, cz, 0.09, 0.006, segLen + 0.01, tr, MAT_FABRIC);
-        mb.addBox( carpetW * 0.45, cy + 0.002, cz, 0.09, 0.006, segLen + 0.01, tr, MAT_FABRIC);
-      }
+      const len = z1 - z0, cz = (z0 + z1) * 0.5;
+      mb.addBox(0, cy, cz, carpetW, 0.006, len, [bn[0] * 0.90, bn[1] * 0.90, bn[2] * 0.90], MAT_FABRIC);
+      mb.addBox(-carpetW * 0.45, cy + 0.002, cz, 0.09, 0.006, len, tr, MAT_FABRIC);
+      mb.addBox( carpetW * 0.45, cy + 0.002, cz, 0.09, 0.006, len, tr, MAT_FABRIC);
       mb.addBox(0, cy + 0.002, z0 + 0.04, carpetW, 0.006, 0.08, tr, MAT_FABRIC);
       mb.addBox(0, cy + 0.002, z1 - 0.04, carpetW, 0.006, 0.08, tr, MAT_FABRIC);
     };
@@ -164,12 +200,28 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     }
   }
 
-  // 2. Perimeter Stone Walls + Baseboards
+  // 2. Perimeter Stone Walls, Baseboards, Upper Cornice & Side-Aisle Drainage Curbs
   const wt = 1.2;
   mb.addBox(-halfW - wt * 0.5, ceilH * 0.5, 0, wt, ceilH + 1.0, halfD * 2 + wt * 2, st, MAT_STONE);
   mb.addBox( halfW + wt * 0.5, ceilH * 0.5, 0, wt, ceilH + 1.0, halfD * 2 + wt * 2, st, MAT_STONE);
   mb.addBox(-halfW + 0.22, 0.32, 0, 0.44, 0.64, halfD * 2, tr, MAT_STONE);
   mb.addBox( halfW - 0.22, 0.32, 0, 0.44, 0.64, halfD * 2, tr, MAT_STONE);
+  // Upper stone cornice molding along East/West walls
+  mb.addBox(-halfW + 0.16, ceilH - 0.18, 0, 0.32, 0.24, halfD * 2, tr, MAT_STONE);
+  mb.addBox( halfW - 0.16, ceilH - 0.18, 0, 0.32, 0.24, halfD * 2, tr, MAT_STONE);
+  // Grounded carved side-aisle drainage curbs & iron grates strictly along outer perimeter
+  for (const side of [-1, 1]) {
+    const cx = side * (halfW - 0.58);
+    mb.addBox(cx, 0.036, 0, 0.26, 0.072, halfD * 1.88, [fl[0] * 0.62, fl[1] * 0.62, fl[2] * 0.66], MAT_STONE);
+    mb.addBox(side * (halfW - 0.76), 0.052, 0, 0.14, 0.104, halfD * 1.88, tr, MAT_STONE);
+    for (let g = -2; g <= 2; g++) {
+      const gz = g * (halfD * 0.36);
+      mb.addBox(cx, 0.074, gz, 0.24, 0.018, 0.56, darkIron, MAT_CREATURE);
+      for (let sl = -2; sl <= 2; sl++) {
+        mb.addBox(cx, 0.084, gz + sl * 0.10, 0.22, 0.014, 0.028, mt, MAT_METAL);
+      }
+    }
+  }
 
   // South Entry Wall: Deep recessed planked oak double-door with framed panels, iron straps, rivets & pull-rings!
   mb.addBox(0, ceilH * 0.5, halfD + wt * 0.5, halfW * 2 + wt * 2, ceilH + 1.0, wt, st, MAT_STONE);
@@ -192,12 +244,14 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
   mb.addCylinder(-0.34, 1.55, halfD - 0.23, 0.11, 0.11, 0.04, 8, mt, MAT_METAL);
   mb.addCylinder( 0.34, 1.55, halfD - 0.23, 0.11, 0.11, 0.04, 8, mt, MAT_METAL);
 
-  // North Wall with Monumental Pointed Gothic Exit Portal, Stepped Buttresses & Blind Side Arcades
+  // North Wall with Monumental Pointed Gothic Exit Portal, Flush Upper Masonry, Stepped Buttresses & Blind Side Arcades
   const sideWallW = halfW - doorW * 0.5;
   mb.addBox(-(doorW * 0.5 + sideWallW * 0.5 + wt * 0.5), ceilH * 0.5, -halfD - wt * 0.5, sideWallW + wt, ceilH + 1.0, wt, st, MAT_STONE);
   mb.addBox( (doorW * 0.5 + sideWallW * 0.5 + wt * 0.5), ceilH * 0.5, -halfD - wt * 0.5, sideWallW + wt, ceilH + 1.0, wt, st, MAT_STONE);
-  const lintelH = ceilH - doorH + 0.6;
-  mb.addBox(0, doorH + lintelH * 0.5, -halfD - wt * 0.5 - 0.015, doorW + 0.4, lintelH, wt - 0.03, st, MAT_STONE);
+  // Completely flush upper north masonry spanning exact portal width with zero depth offset or step seam!
+  const lintelH = ceilH + 0.5 - doorH;
+  mb.addBox(0, doorH + lintelH * 0.5, -halfD - wt * 0.5, doorW, lintelH, wt, st, MAT_STONE);
+  mb.addBox(0, ceilH - 0.18, -halfD + 0.14, halfW * 2 - 0.4, 0.24, 0.28, tr, MAT_STONE);
   for (const side of [-1, 1]) {
     const bx = side * (doorW * 0.5 + 1.05);
     mb.addTaperBox(bx, 0, -halfD + 0.18, 0.72, 0.76, 0.54, 0.56, ceilH - 0.6, tr, MAT_STONE);
@@ -208,22 +262,46 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
       mb.addRotZBox(cx - side * 0.45, 0.90, cz + 0.45, 0.42, 1.85, 0.42, side * 0.42, [0.06, 0.07, 0.10], MAT_CREATURE);
     } else {
       const ax = side * (doorW * 0.5 + sideWallW * 0.55);
-      mb.addTaperBox(ax - 1.15, 0, -halfD + 0.10, 0.44, 0.42, 0.36, 0.34, 3.2, tr, MAT_STONE);
-      mb.addTaperBox(ax + 1.15, 0, -halfD + 0.10, 0.44, 0.42, 0.36, 0.34, 3.2, tr, MAT_STONE);
-      mb.addGothicArch(ax, -halfD + 0.12, 2.35, 3.15, 4.55, 0.42, 0.30, layoutType === 2 ? mt : tr, layoutType === 2 ? MAT_METAL : MAT_STONE);
+      // Deepened shadowed blind-arch niche recessed cleanly behind the Gothic archivolt
+      mb.addBox(ax, 1.85, -halfD + 0.02, 2.02, 3.35, 0.06, [st[0]*0.38, st[1]*0.38, st[2]*0.42], MAT_STONE);
+      mb.addTaperBox(ax - 1.15, 0, -halfD + 0.16, 0.48, 0.54, 0.38, 0.44, 3.22, tr, MAT_STONE);
+      mb.addTaperBox(ax + 1.15, 0, -halfD + 0.16, 0.48, 0.54, 0.38, 0.44, 3.22, tr, MAT_STONE);
+      mb.addGothicArch(ax, -halfD + 0.18, 2.35, 3.15, 4.55, 0.52, 0.32, layoutType === 2 ? mt : tr, layoutType === 2 ? MAT_METAL : MAT_STONE);
+      // Grounded stone ledge & melted candle cluster nestled inside each north blind arcade
+      mb.addBox(ax, 0.22, -halfD + 0.26, 1.48, 0.44, 0.52, tr, MAT_STONE);
+      addCandleCluster(ax, 0.44, -halfD + 0.28, 4);
     }
   }
 
-  // Carved Stone Jambs overlapping flush into North Wall & Corridor (hermetically sealed!)
+  // Carved Stone Jambs, Sculpted Stone Frieze & Forged Iron Portcullis Winch Mechanism tucked neatly over Arch!
   mb.addTaperBox(-doorW * 0.5 - 0.42, 0, -halfD + 0.16, 0.96, 1.05, 0.86, 0.95, doorH - 0.06, tr, MAT_STONE);
   mb.addTaperBox( doorW * 0.5 + 0.42, 0, -halfD + 0.16, 0.96, 1.05, 0.86, 0.95, doorH - 0.06, tr, MAT_STONE);
   mb.addBox(-doorW * 0.5 - 0.42, doorH - 0.02, -halfD + 0.16, 1.06, 0.28, 1.08, tr, MAT_STONE);
   mb.addBox( doorW * 0.5 + 0.42, doorH - 0.02, -halfD + 0.16, 1.06, 0.28, 1.08, tr, MAT_STONE);
-  mb.addGothicArch(0, -halfD + 0.20, doorW + 0.44, doorH + 0.02, doorH + 1.72, 0.86, 0.52, tr, MAT_STONE);
-  mb.addBox(0, doorH + 0.14, -halfD + 0.18, doorW + 0.72, 0.30, 0.86, tr, MAT_STONE);
-  mb.addBox(0, doorH + 0.06, -halfD - 0.10, doorW + 0.40, 0.28, 0.72, [0.05, 0.05, 0.07], MAT_STONE);
+  mb.addGothicArch(0, -halfD + 0.20, doorW + 0.44, doorH + 0.04, doorH + 1.76, 0.86, 0.52, tr, MAT_STONE);
+  // Solid carved stone frieze + cornice + dentil corbels cleanly capping the lintel
+  mb.addBox(0, doorH + 0.14, -halfD + 0.18, doorW + 0.76, 0.30, 0.88, tr, MAT_STONE);
+  mb.addBox(0, doorH + 0.33, -halfD + 0.22, doorW + 0.88, 0.12, 0.96, [tr[0]*1.08, tr[1]*1.08, tr[2]*1.08], MAT_STONE);
+  for (let d = -3; d <= 3; d++) {
+    mb.addTaperBox(d * 0.44, doorH - 0.04, -halfD + 0.58, 0.14, 0.14, 0.18, 0.20, 0.18, tr, MAT_STONE);
+  }
+  // Recessed dark stone portcullis soffit & sculpted tympanum crest
+  mb.addBox(0, doorH + 0.04, -halfD - 0.12, doorW + 0.36, 0.24, 0.68, [0.05, 0.05, 0.07], MAT_STONE);
+  mb.addTaperBox(0, doorH + 0.72, -halfD + 0.08, 0.46, 0.16, 0.56, 0.16, 0.56, tr, MAT_STONE);
+  mb.addBox(0, doorH + 1.00, -halfD + 0.16, 0.12, 0.34, 0.06, mt, MAT_METAL);
+  mb.addBox(0, doorH + 1.04, -halfD + 0.16, 0.28, 0.10, 0.06, mt, MAT_METAL);
+  // Forged iron portcullis winch beam, ratchet drums & taut hoist chains tucked inside arch frieze
+  mb.addBox(0, doorH + 0.50, -halfD + 0.24, 2.28, 0.12, 0.12, darkIron, MAT_METAL);
+  for (const s of [-1, 1]) {
+    mb.addTaperBox(s * 1.12, doorH + 0.38, -halfD + 0.24, 0.18, 0.34, 0.14, 0.26, 0.28, mt, MAT_METAL);
+    mb.addBox(s * 0.84, doorH + 0.50, -halfD + 0.24, 0.24, 0.26, 0.26, mt, MAT_METAL);
+    mb.addBox(s * 0.84, doorH + 0.50, -halfD + 0.24, 0.30, 0.18, 0.30, darkIron, MAT_CREATURE);
+    for (let lk = 0; lk < 3; lk++) {
+      mb.addBox(s * 0.84, doorH + 0.22 + lk * 0.09, -halfD + 0.16, 0.055, 0.075, 0.045, lk % 2 === 0 ? mt : darkIron, MAT_METAL);
+    }
+  }
 
-  // Hermetic Exit Corridor + Solid Grounded Stone Steps + Full-Arch Fog Gate
+  // Hermetic Exit Corridor (strictly behind -halfD so ZERO roof seam pokes through North wall!) + Grounded Stone Steps + Fog Gate
   const corrD = 6.2;
   mb.addBox(0, -0.25, -halfD - corrD * 0.5, doorW + 2.0, 0.5, corrD + 2.0, fl, MAT_STONE);
   for (let s = 0; s < 4; s++) {
@@ -231,34 +309,48 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     const stepH = stepTop + 0.10;
     mb.addBox(0, stepH * 0.5 - 0.10, -halfD - 1.05 - s * 1.08, doorW + 0.5, stepH, 1.20, tr, MAT_STONE);
   }
-  const corrWallLen = corrD + 1.65;
-  const corrWallZ = -halfD + 0.58 - corrWallLen * 0.5;
-  mb.addBox(-doorW * 0.5 - 0.40, doorH * 0.55, corrWallZ, 1.02, doorH + 1.6, corrWallLen, tr, MAT_STONE);
-  mb.addBox( doorW * 0.5 + 0.40, doorH * 0.55, corrWallZ, 1.02, doorH + 1.6, corrWallLen, tr, MAT_STONE);
-  mb.addBox(0, doorH + 0.88, corrWallZ, doorW + 2.0, 0.85, corrWallLen, st, MAT_STONE);
+  const corrWallLen = corrD + 1.0;
+  const corrWallZ = -halfD - 0.04 - corrWallLen * 0.5;
+  mb.addBox(-doorW * 0.5 - 0.44, doorH * 0.55, corrWallZ, 1.02, doorH + 1.2, corrWallLen, tr, MAT_STONE);
+  mb.addBox( doorW * 0.5 + 0.44, doorH * 0.55, corrWallZ, 1.02, doorH + 1.2, corrWallLen, tr, MAT_STONE);
+  mb.addBox(0, doorH + 0.52, corrWallZ, doorW + 1.6, 0.80, corrWallLen, st, MAT_STONE);
   // Wide dark forged iron portcullis guide channels sealing inner doorway jamb seams hermetically
-  mb.addBox(-doorW * 0.5 + 0.04, doorH * 0.5, -halfD + 0.04, 0.32, doorH + 0.28, 0.52, [0.08, 0.08, 0.10], MAT_CREATURE);
-  mb.addBox( doorW * 0.5 - 0.04, doorH * 0.5, -halfD + 0.04, 0.32, doorH + 0.28, 0.52, [0.08, 0.08, 0.10], MAT_CREATURE);
+  mb.addBox(-doorW * 0.5 + 0.04, doorH * 0.5, -halfD + 0.04, 0.32, doorH + 0.22, 0.52, darkIron, MAT_CREATURE);
+  mb.addBox( doorW * 0.5 - 0.04, doorH * 0.5, -halfD + 0.04, 0.32, doorH + 0.22, 0.52, darkIron, MAT_CREATURE);
   mb.addBox(0, doorH * 0.48, -halfD - 1.65, doorW + 0.3, doorH + 0.9, 0.14, [1, 1, 1], MAT_FOGWALL);
 
-  // 3. Vaulted Ceiling with Open Skylight Oculus (casts real architectural shadows — ZERO grid bar shadow!)
+  // 3. Ribbed Vaulted Ceiling with Open Skylight Oculus & Diagonal Gothic Cross-Ribs (casts real shadows — ZERO grid bar shadow!)
   const skyR = 2.85;
   cmb.addBox(-(halfW + skyR) * 0.5, ceilH + 0.35, 0, halfW - skyR + 1.2, 0.7, halfD * 2 + 2.4, st, MAT_STONE);
   cmb.addBox( (halfW + skyR) * 0.5, ceilH + 0.35, 0, halfW - skyR + 1.2, 0.7, halfD * 2 + 2.4, st, MAT_STONE);
   cmb.addBox(0, ceilH + 0.35, -(halfD + skyR) * 0.5, skyR * 2, 0.7, halfD - skyR + 1.2, st, MAT_STONE);
   cmb.addBox(0, ceilH + 0.35,  (halfD + skyR) * 0.5, skyR * 2, 0.7, halfD - skyR + 1.2, st, MAT_STONE);
-  mb.addBox(0, ceilH - 0.04, -skyR, skyR * 2 + 0.4, 0.28, 0.32, tr, MAT_STONE);
-  mb.addBox(0, ceilH - 0.04,  skyR, skyR * 2 + 0.4, 0.28, 0.32, tr, MAT_STONE);
-  mb.addBox(-skyR, ceilH - 0.04, 0, 0.32, 0.28, skyR * 2, tr, MAT_STONE);
-  mb.addBox( skyR, ceilH - 0.04, 0, 0.32, 0.28, skyR * 2, tr, MAT_STONE);
+  // Molded Gothic skylight oculus curb + chamfered octagonal corner gussets, vaulted lantern mullions & iron rosettes
+  mb.addBox(0, ceilH - 0.05, -skyR, skyR * 2 + 0.56, 0.30, 0.38, tr, MAT_STONE);
+  mb.addBox(0, ceilH - 0.05,  skyR, skyR * 2 + 0.56, 0.30, 0.38, tr, MAT_STONE);
+  mb.addBox(-skyR, ceilH - 0.05, 0, 0.38, 0.30, skyR * 2 + 0.18, tr, MAT_STONE);
+  mb.addBox( skyR, ceilH - 0.05, 0, 0.38, 0.30, skyR * 2 + 0.18, tr, MAT_STONE);
+  // Recessed Gothic lantern cross-mullions & central pendant boss inside skylight coffer
+  cmb.addBox(0, ceilH + 0.16, 0, skyR * 2, 0.16, 0.22, tr, MAT_STONE);
+  cmb.addBox(0, ceilH + 0.16, 0, 0.22, 0.16, skyR * 2, tr, MAT_STONE);
+  cmb.addSphere(0, ceilH + 0.08, 0, 0.32, 0.18, 0.32, 8, 5, mt, MAT_METAL);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      mb.addSphere(sx * skyR, ceilH - 0.14, sz * skyR, 0.24, 0.16, 0.24, 8, 5, mt, MAT_METAL);
+      cmb.addBox(sx * (skyR + 0.32), ceilH - 0.02, sz * (skyR + 0.32), 0.75, 0.22, 0.75, tr, MAT_STONE);
+      cmb.addBox(sx * (skyR - 0.42), ceilH + 0.10, sz * (skyR - 0.42), 0.92, 0.20, 0.92, tr, MAT_STONE);
+    }
+  }
   lightShafts.push({
     x: 0, y: 0, z: 0, rTop: 2.35, rBot: 3.45, h: ceilH - 0.05,
     col: [biome.sun[0] * 0.65, biome.sun[1] * 0.75, biome.sun[2] * 0.90]
   });
 
   const archCount = 4;
+  const archZs = [];
   for (let i = 0; i < archCount; i++) {
     const az = lerp(-halfD + 2.2, halfD - 2.2, i / (archCount - 1));
+    archZs.push(az);
     mb.addTaperBox(-halfW + 0.36, 0, az, 0.96, 1.10, 0.74, 0.90, ceilH - 2.2, tr, MAT_STONE);
     mb.addTaperBox( halfW - 0.36, 0, az, 0.96, 1.10, 0.74, 0.90, ceilH - 2.2, tr, MAT_STONE);
     cmb.addGothicArch(0, az, halfW * 2 - 0.8, ceilH - 2.35, ceilH + 0.08, 0.74, 0.50, tr, MAT_STONE);
@@ -282,34 +374,93 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
         mb.addTaperBox(bx - side * 0.075, topY - 2.75, bz - 0.30, 0.04, 0.04, 0.04, 0.54, 0.76, bn, MAT_FABRIC);
         mb.addTaperBox(bx - side * 0.075, topY - 2.75, bz + 0.30, 0.04, 0.04, 0.04, 0.54, 0.76, bn, MAT_FABRIC);
       }
+      // Side-wall alcove stone candle shrine strictly outside walk lane
+      if (i === 0 || i === 2) {
+        for (const side of [-1, 1]) {
+          const sx = side * (halfW - 0.42);
+          mb.addBox(sx, 0.38, bz, 0.48, 0.76, 0.78, tr, MAT_STONE);
+          addCandleCluster(sx - side * 0.04, 0.76, bz, 3);
+        }
+      }
+    }
+  }
+  // Ribbed Gothic ceiling cross-ribs & bosses spanning every bay and framing the skylight oculus!
+  for (let i = 0; i < archCount - 1; i++) {
+    const z0 = archZs[i], z1 = archZs[i + 1], zm = (z0 + z1) * 0.5;
+    if (i === 1) {
+      // Central skylight bay: diagonal ribs rise from outer wall springings right into the 4 skylight oculus corners!
+      addRibArc(cmb, -halfW + 0.65, ceilH - 1.95, z0, -skyR, ceilH - 0.05, -skyR, 0.48, 0.16, 0.16, 5, tr, MAT_STONE);
+      addRibArc(cmb,  halfW - 0.65, ceilH - 1.95, z0,  skyR, ceilH - 0.05, -skyR, 0.48, 0.16, 0.16, 5, tr, MAT_STONE);
+      addRibArc(cmb, -halfW + 0.65, ceilH - 1.95, z1, -skyR, ceilH - 0.05,  skyR, 0.48, 0.16, 0.16, 5, tr, MAT_STONE);
+      addRibArc(cmb,  halfW - 0.65, ceilH - 1.95, z1,  skyR, ceilH - 0.05,  skyR, 0.48, 0.16, 0.16, 5, tr, MAT_STONE);
+      // Side-aisle transverse ribs flanking the oculus
+      addRibArc(cmb, -halfW + 0.65, ceilH - 1.65, zm, -skyR, ceilH - 0.05, 0, 0.36, 0.14, 0.14, 4, tr, MAT_STONE);
+      addRibArc(cmb,  halfW - 0.65, ceilH - 1.65, zm,  skyR, ceilH - 0.05, 0, 0.36, 0.14, 0.14, 4, tr, MAT_STONE);
+    } else {
+      // North & South vaulted bays: full X-groin cross-ribs converging on a carved central keystone boss!
+      addRibArc(cmb, -halfW + 0.65, ceilH - 1.95, z0, 0, ceilH - 0.06, zm, 0.54, 0.16, 0.16, 6, tr, MAT_STONE);
+      addRibArc(cmb,  halfW - 0.65, ceilH - 1.95, z0, 0, ceilH - 0.06, zm, 0.54, 0.16, 0.16, 6, tr, MAT_STONE);
+      addRibArc(cmb, -halfW + 0.65, ceilH - 1.95, z1, 0, ceilH - 0.06, zm, 0.54, 0.16, 0.16, 6, tr, MAT_STONE);
+      addRibArc(cmb,  halfW - 0.65, ceilH - 1.95, z1, 0, ceilH - 0.06, zm, 0.54, 0.16, 0.16, 6, tr, MAT_STONE);
+      cmb.addBox(0, ceilH - 0.08, zm, 0.28, 0.24, Math.abs(z1 - z0) - 0.3, tr, MAT_STONE);
+      cmb.addSphere(0, ceilH - 0.18, zm, 0.34, 0.20, 0.34, 8, 5, mt, MAT_METAL);
     }
   }
 
+  // Gothic Compound Pier (fluted central core + 4 attached slim colonnettes, Attic molded plinth, foliate capital ring)
   function addPillar(px, pz, broken, style) {
     px = safeSideX(px, 0.92);
-    const r = 0.60;
-    const segs = style === 1 ? 6 : 10;
-    mb.addTaperBox(px, 0, pz, 1.72, 1.72, 1.36, 1.36, 0.52, tr, MAT_STONE);
-    mb.addCylinder(px, 0.52, pz, r * 1.14, r * 1.02, 0.22, segs, style === 2 ? mt : tr, style === 2 ? MAT_METAL : MAT_STONE);
+    const r = 0.56;
+    const segs = style === 1 ? 6 : 12;
+    const accentMat = style === 2 ? MAT_METAL : MAT_STONE;
+    const accentC = style === 2 ? mt : tr;
+    // Stepped Attic molded plinth
+    mb.addBox(px, 0.13, pz, 1.76, 0.26, 1.76, tr, MAT_STONE);
+    mb.addTaperBox(px, 0.26, pz, 1.62, 1.62, 1.36, 1.36, 0.24, tr, MAT_STONE);
+    mb.addLathe(px, 0.50, pz, [
+      [0.72, 0.00], [0.74, 0.07], [0.64, 0.14], [0.68, 0.21], [0.59, 0.28]
+    ], 12, accentC, accentMat);
+    const colOffsets = [[0.50, 0], [-0.50, 0], [0, 0.50], [0, -0.50]];
     if (broken) {
       const bh = rng.range(1.6, 2.8);
-      mb.addCylinder(px, 0.74, pz, r, r * 0.94, bh, segs, st, MAT_STONE);
-      mb.addTaperBox(px - 0.16, 0.72 + bh, pz + 0.12, 0.58, 0.54, 0.22, 0.20, 0.62, st, MAT_STONE);
-      mb.addTaperBox(px + 0.20, 0.72 + bh, pz - 0.15, 0.50, 0.46, 0.18, 0.16, 0.44, tr, MAT_STONE);
-      mb.addTaperBox(px + 0.04, 0.72 + bh, pz + 0.24, 0.42, 0.36, 0.14, 0.12, 0.32, st, MAT_STONE);
+      mb.addCylinder(px, 0.76, pz, r, r * 0.94, bh, segs, st, MAT_STONE);
+      for (let c = 0; c < 4; c++) {
+        const cx = px + colOffsets[c][0], cz = pz + colOffsets[c][1];
+        const ch = bh * (0.74 + ((c * 3) % 4) * 0.09);
+        mb.addCylinder(cx, 0.50, cz, 0.185, 0.155, 0.28, 8, accentC, accentMat);
+        mb.addCylinder(cx, 0.76, cz, 0.150, 0.142, ch, 8, c % 2 === 0 ? tr : st, MAT_STONE);
+      }
+      mb.addTaperBox(px - 0.16, 0.74 + bh, pz + 0.12, 0.58, 0.54, 0.22, 0.20, 0.62, st, MAT_STONE);
+      mb.addTaperBox(px + 0.20, 0.74 + bh, pz - 0.15, 0.50, 0.46, 0.18, 0.16, 0.44, tr, MAT_STONE);
+      mb.addTaperBox(px + 0.04, 0.74 + bh, pz + 0.24, 0.42, 0.36, 0.14, 0.12, 0.32, st, MAT_STONE);
       // Spill rubble outward toward side walls so straight center corridor stays clear
       const sDir = px > 0 ? 1 : -1;
       mb.addCylinder(px + sDir * 0.92, 0.0, pz + 0.62, 0.42, 0.36, 0.38, segs, st, MAT_STONE);
       mb.addTaperBox(px + sDir * 1.18, 0.0, pz + 0.15, 0.50, 0.44, 0.22, 0.20, 0.28, tr, MAT_STONE);
       mb.addTaperBox(px + sDir * 0.68, 0.0, pz + 1.05, 0.42, 0.36, 0.16, 0.14, 0.22, st, MAT_STONE);
     } else {
-      mb.addCylinder(px, 0.74, pz, r, r * 0.92, ceilH - 1.62, segs, st, MAT_STONE);
-      if (style === 2) {
-        mb.addCylinder(px, 2.2, pz, r * 1.05, r * 1.05, 0.16, 12, mt, MAT_METAL);
-        mb.addCylinder(px, 4.1, pz, r * 1.03, r * 1.03, 0.16, 12, mt, MAT_METAL);
+      const shaftH = ceilH - 1.94;
+      mb.addCylinder(px, 0.76, pz, r, r * 0.93, shaftH, segs, st, MAT_STONE);
+      // 4 attached Gothic colonnettes with miniature bases & necking collars
+      for (let c = 0; c < 4; c++) {
+        const cx = px + colOffsets[c][0], cz = pz + colOffsets[c][1];
+        mb.addCylinder(cx, 0.50, cz, 0.185, 0.155, 0.28, 8, accentC, accentMat);
+        mb.addCylinder(cx, 0.76, cz, 0.150, 0.140, shaftH + 0.06, 8, tr, MAT_STONE);
+        mb.addCylinder(cx, ceilH - 1.24, cz, 0.145, 0.185, 0.18, 8, accentC, accentMat);
       }
-      mb.addCylinder(px, ceilH - 0.95, pz, r * 0.95, r * 1.18, 0.22, segs, style === 2 ? mt : tr, style === 2 ? MAT_METAL : MAT_STONE);
-      mb.addTaperBox(px, ceilH - 0.74, pz, 1.24, 1.24, 1.78, 1.78, 0.60, tr, MAT_STONE);
+      // Mid-shaft Gothic annulet binding rings
+      mb.addCylinder(px, 2.45, pz, 0.69, 0.69, 0.14, 12, accentC, accentMat);
+      mb.addCylinder(px, 4.35, pz, 0.68, 0.68, 0.14, 12, accentC, accentMat);
+      // Flared bell Gothic capital + 8 carved foliate crocket leaf bosses + stepped abacus
+      mb.addLathe(px, ceilH - 1.18, pz, [
+        [0.58, 0.00], [0.65, 0.07], [0.60, 0.14], [0.74, 0.32], [0.85, 0.46]
+      ], 12, accentC, accentMat);
+      for (let f = 0; f < 8; f++) {
+        const a = (f / 8) * TAU;
+        mb.addTaperBox(px + Math.cos(a) * 0.70, ceilH - 1.04, pz + Math.sin(a) * 0.70, 0.14, 0.14, 0.22, 0.22, 0.28, tr, MAT_STONE);
+      }
+      mb.addTaperBox(px, ceilH - 0.72, pz, 1.34, 1.34, 1.78, 1.78, 0.36, tr, MAT_STONE);
+      mb.addBox(px, ceilH - 0.24, pz, 1.84, 0.24, 1.84, tr, MAT_STONE);
     }
     colliders.push({ x: px, z: pz, r: 0.92 });
   }
@@ -385,15 +536,20 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     addPillar( halfW * 0.58,  halfD * 0.32, true, 1);
     for (const side of [-1, 1]) {
       const sx = safeSideX(side * (halfW - 1.75), 1.25);
-      mb.addBox(sx, 0.08, -0.5, 1.56, 0.16, 2.86, st, MAT_STONE);
+      mb.addBox(sx, 0.08, -0.5, 1.62, 0.16, 2.94, st, MAT_STONE);
       mb.addTaperBox(sx, 0.16, -0.5, 1.38, 2.66, 1.22, 2.46, 0.68, tr, MAT_STONE);
-      for (const rz of [-1.45, -0.5, 0.45]) {
-        mb.addBox(sx, 0.50, rz, 1.42, 0.66, 0.16, st, MAT_STONE);
+      // Sculpted Gothic blind-arcade reliefs & bronze corner rosettes on sarcophagus flanks
+      for (const rz of [-1.48, -0.98, -0.5, -0.02, 0.48]) {
+        mb.addBox(sx, 0.50, rz, 1.44, 0.66, 0.12, st, MAT_STONE);
       }
-      mb.addBox(sx, 0.88, -0.5, 1.44, 0.12, 2.68, tr, MAT_STONE);
+      mb.addBox(sx - side * 0.68, 0.50, -0.5, 0.08, 0.44, 2.26, [st[0]*0.78, st[1]*0.78, st[2]*0.82], MAT_STONE);
+      mb.addBox(sx, 0.88, -0.5, 1.48, 0.12, 2.74, tr, MAT_STONE);
       mb.addTaperBox(sx, 0.94, -0.5, 1.24, 2.46, 0.72, 1.96, 0.24, st, MAT_STONE);
-      mb.addBox(sx, 1.20, -0.45, 0.14, 0.07, 1.42, mt, MAT_METAL);
-      mb.addBox(sx, 1.20, -0.82, 0.56, 0.07, 0.14, mt, MAT_METAL);
+      // Carved knightly relief sword & funerary cross crest on sarcophagus lid
+      mb.addBox(sx, 1.20, -0.45, 0.14, 0.07, 1.46, mt, MAT_METAL);
+      mb.addBox(sx, 1.20, -0.82, 0.58, 0.07, 0.14, mt, MAT_METAL);
+      mb.addSphere(sx, 1.22, -1.16, 0.11, 0.05, 0.11, 6, 4, mt, MAT_METAL);
+      addCandleCluster(sx - side * 0.44, 0.94, 0.62, 3);
       colliders.push({ x: sx, z: -0.5, r: 1.25 });
       const ox = safeSideX(side * (halfW - 1.9), 0.75), oz = halfD * 0.54;
       mb.addTaperBox(ox, 0, oz, 1.15, 1.15, 0.86, 0.86, 0.42, tr, MAT_STONE);
@@ -426,11 +582,18 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     addBrazier( 5.0, -0.4, true, true);
     for (const side of [-1, 1]) {
       const rx = safeSideX(side * (halfW - 1.35), 0.95);
-      mb.addTaperBox(rx, 0, -halfD * 0.22, 1.20, 1.65, 0.96, 1.35, 1.25, tr, MAT_STONE);
-      mb.addBox(rx - side * 0.35, 1.25, -halfD * 0.22 - 0.55, 0.14, 1.45, 0.14, mt, MAT_METAL);
-      mb.addBox(rx - side * 0.35, 1.25, -halfD * 0.22 + 0.55, 0.14, 1.45, 0.14, mt, MAT_METAL);
-      mb.addLathe(rx, 1.25, -halfD * 0.22, [[0.30,0],[0.36,0.24],[0.18,0.52],[0.28,0.72],[0.0,0.98]], 10, mt, MAT_METAL);
-      colliders.push({ x: rx, z: -halfD * 0.22, r: 0.95 });
+      const rz0 = -halfD * 0.22;
+      mb.addBox(rx, 0.09, rz0, 1.36, 0.18, 1.82, st, MAT_STONE);
+      mb.addTaperBox(rx, 0.18, rz0, 1.20, 1.65, 0.96, 1.35, 1.07, tr, MAT_STONE);
+      // Sculpted bronze relief triptych panels on reliquary face
+      for (const dz of [-0.42, 0.0, 0.42]) {
+        mb.addBox(rx - side * 0.56, 0.68, rz0 + dz, 0.08, 0.62, 0.28, mt, MAT_METAL);
+      }
+      mb.addBox(rx - side * 0.35, 1.25, rz0 - 0.55, 0.14, 1.45, 0.14, mt, MAT_METAL);
+      mb.addBox(rx - side * 0.35, 1.25, rz0 + 0.55, 0.14, 1.45, 0.14, mt, MAT_METAL);
+      mb.addLathe(rx, 1.25, rz0, [[0.30,0],[0.36,0.24],[0.18,0.52],[0.28,0.72],[0.0,0.98]], 10, mt, MAT_METAL);
+      addCandleCluster(rx - side * 0.12, 1.25, rz0 + 0.48, 3);
+      colliders.push({ x: rx, z: rz0, r: 0.95 });
     }
   } else if (layoutType === 4) {
     // Catacumba da Ponte Central: outer flanking colonnade along trenches + 4 mid-hall bridge braziers
@@ -459,9 +622,21 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
     addBrazier( halfW * 0.52,  halfD * 0.30, true, useBronzeBraziers);
     for (const side of [-1, 1]) {
       const ax = safeSideX(side * (halfW - 1.35), 1.05);
-      mb.addTaperBox(ax, 0, -halfD * 0.10, 1.25, 1.85, 1.05, 1.65, 1.05, tr, MAT_STONE);
-      mb.addBox(ax, 1.08, -halfD * 0.10, 1.35, 0.16, 1.95, st, MAT_STONE);
-      colliders.push({ x: ax, z: -halfD * 0.10, r: 1.05 });
+      const az0 = -halfD * 0.10;
+      mb.addBox(ax, 0.08, az0, 1.48, 0.16, 2.12, st, MAT_STONE);
+      mb.addTaperBox(ax, 0.16, az0, 1.25, 1.85, 1.05, 1.65, 0.89, tr, MAT_STONE);
+      // Sculpted Gothic triptych stone reliefs & draped altar cloth on side altars
+      for (const dz of [-0.52, 0.0, 0.52]) {
+        mb.addBox(ax - side * 0.58, 0.58, az0 + dz, 0.10, 0.62, 0.34, st, MAT_STONE);
+        mb.addBox(ax - side * 0.62, 0.58, az0 + dz, 0.05, 0.44, 0.22, mt, MAT_METAL);
+      }
+      mb.addBox(ax, 1.08, az0, 1.36, 0.16, 1.98, st, MAT_STONE);
+      mb.addBox(ax - side * 0.38, 1.17, az0, 0.68, 0.02, 0.72, bn, MAT_FABRIC);
+      mb.addBox(ax - side * 0.69, 0.86, az0, 0.03, 0.60, 0.68, bn, MAT_FABRIC);
+      mb.addLathe(ax, 1.16, az0, [[0.14,0],[0.06,0.14],[0.15,0.30],[0.12,0.34]], 10, mt, MAT_METAL);
+      addCandleCluster(ax - side * 0.15, 1.16, az0 - 0.58, 3);
+      addCandleCluster(ax - side * 0.15, 1.16, az0 + 0.58, 3);
+      colliders.push({ x: ax, z: az0, r: 1.05 });
     }
     mb.addChain(-halfW * 0.36, ceilH - 0.2, -halfD * 0.15, 2.5, mt);
     mb.addChain( halfW * 0.36, ceilH - 0.2, -halfD * 0.15, 2.5, mt);
@@ -597,7 +772,7 @@ function generateDungeonRoom(gl, roomIndex, runSeed) {
 
   const room = {
     index: roomIndex, seed, biome, layoutType, halfW, halfD, ceilH, doorW, doorH,
-    staticMesh, ceilingMesh, doorMesh, sealMesh, colliders, torches, lightShafts,
+    staticMesh, ceilingMesh, doorMesh, sealMesh, colliders, torches, candles, lightShafts,
     doorUnlocked: false, doorOpen: 0, sealAlpha: 1,
     resolveCollision, clampCamera,
     dispose() {

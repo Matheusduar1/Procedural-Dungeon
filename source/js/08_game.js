@@ -254,11 +254,22 @@
   function openCardDraft() {
     activeCards = rollRoomCards();
     pendingCardDraft = 0;
+    const cardIcon = (c) => {
+      const id = c.kind === 'wep' ? c.wep.id : c.id;
+      const p = c.tag === 'MAGIA' ? 'M8 1l2.2 4.8L15 8l-4.8 2.2L8 15l-2.2-4.8L1 8l4.8-2.2z'
+        : c.tag === 'ARCO' ? 'M12.5 2.5C8 2.5 4.5 6 4.5 10.5c0 1.2.3 2.3.8 3.2L13 6M13 3l-9.5 9.5M10 3h3v3'
+        : c.tag === 'RELÍQUIA' ? 'M8 1.5L13.5 8 8 14.5 2.5 8zM8 4.8L10.6 8 8 11.2 5.4 8z'
+        : id === 'dual_swords' ? 'M2.5 13.5L13 3m-2.5 0H13v2.5M13.5 13.5L3 3m2.5 0H3v2.5M4.5 10.5l1 1m6-1l-1 1'
+        : id === 'greatsword_2h' ? 'M8 1.2l1.8 2.2V10.5H6.2V3.4zM4 10.5h8M8 10.5v3.8M6.8 14.3h2.4'
+        : (id === 'mace_1h' || id === 'giant_mace_2h') ? 'M3 13l5.5-5.5M10.5 2.5l3 3-3.5 3.5-3-3zM12 1.8l2.2 2.2M8.2 3.2l-1.4-1.4M12.8 7.8l1.4 1.4'
+        : 'M13.5 2.5l-7 7m-2.5.5l2 2m-3.5 1.5l2.2-2.2M10.5 2.5h3v3';
+      return `<svg class="c-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="${p}"/></svg>`;
+    };
     for (let i = 0; i < 3; i++) {
       const btn = ui.cardBtns[i];
       const c = activeCards[i];
       if (btn && c) {
-        btn.innerHTML = `<span class="c-tag">${c.tag}</span><span class="c-title">${c.title}</span><span class="c-desc">${c.desc}</span><span class="c-key">[Tecla ${i + 1}]</span>`;
+        btn.innerHTML = `<div class="c-head"><span class="c-tag">${c.tag}</span>${cardIcon(c)}</div><span class="c-title">${c.title}</span><span class="c-desc">${c.desc}</span><span class="c-key">[Tecla ${i + 1}]</span>`;
         btn.classList.toggle('focus', i === 0);
       }
     }
@@ -357,7 +368,7 @@
     camCurX = player.x + 0.55; camCurY = 3.2; camCurZ = player.z + 4.8;
     camLookX = player.x; camLookY = 1.55; camLookZ = player.z - 2.4;
 
-    // Fine delicate floating crypt ash/dust motes
+    // Fine delicate floating crypt ash/dust motes & sunlit skylight dust motes
     for (let i = 0; i < 36; i++) {
       spawnParticle(
         fxRng.range(-room.halfW + 1, room.halfW - 1),
@@ -367,6 +378,16 @@
         room.biome.torch[0] * 0.65, room.biome.torch[1] * 0.55, room.biome.torch[2] * 0.45,
         fxRng.range(3.0, 6.5), fxRng.range(0.018, 0.032), 0, 0.30
       );
+    }
+    if (!renderer.isLowGfx()) {
+      for (let i = 0; i < 18; i++) {
+        spawnParticle(
+          fxRng.range(-2.3, 2.3), fxRng.range(0.9, room.ceilH - 0.7), fxRng.range(-2.3, 2.3),
+          fxRng.range(-0.05, 0.05), fxRng.range(-0.06, 0.04), fxRng.range(-0.05, 0.05),
+          room.biome.sun[0] * 0.95, room.biome.sun[1] * 1.0, room.biome.sun[2] * 1.05,
+          fxRng.range(3.5, 6.8), fxRng.range(0.015, 0.025), 0, 0.28
+        );
+      }
     }
 
     ui.roomBadge.textContent = `SALA ${roomIndex + 1}`;
@@ -608,10 +629,12 @@
       player.spRegenDelay = 0.72;
       player.hp = Math.max(1, player.hp - chip);
       shakeMag = 0.14;
-      const sx = player.x + Math.sin(player.yaw) * 0.55, sz = player.z + Math.cos(player.yaw) * 0.55;
-      spawnBurst(sx, 1.25, sz, 28, 6.0, 1.0, 0.84, 0.42, 0.048, -9.0);
+      // Spawn shield-block sparks directly at the Warrior's left-front raised shield face!
+      const sx = player.x + Math.sin(player.yaw) * 0.52 + Math.cos(player.yaw) * 0.34;
+      const sz = player.z + Math.cos(player.yaw) * 0.52 - Math.sin(player.yaw) * 0.34;
+      spawnBurst(sx, 1.50, sz, 28, 6.0, 1.0, 0.84, 0.42, 0.048, -9.0);
       combatLight = 0.85;
-      combatLightPos[0] = sx; combatLightPos[1] = 1.3; combatLightPos[2] = sz;
+      combatLightPos[0] = sx; combatLightPos[1] = 1.50; combatLightPos[2] = sz;
       combatLightCol[0] = 1.0; combatLightCol[1] = 0.85; combatLightCol[2] = 0.45;
       const d = dist || 1;
       player.vx += (dx / d) * 4.0; player.vz += (dz / d) * 4.0;
@@ -643,6 +666,8 @@
 
   function stepSim(dt, inp) {
     time += dt;
+    // Freeze slash showcase FX (ribbon, sparks, hitFlash, combatLight) so rAF frames never decay them!
+    if (fixedPose === 8) return;
 
     if (transition === 1) {
       fadeVal = Math.min(1, fadeVal + dt * 2.2);
@@ -718,6 +743,15 @@
         fxRng.range(3.0, 5.5), fxRng.range(0.018, 0.030), 0, 0.28
       );
     }
+    if (!lowGfxMode && fxRng.next() < 0.09) {
+      // Drifting skylight dust motes catching moonlight inside the central oculus beam
+      spawnParticle(
+        fxRng.range(-2.35, 2.35), fxRng.range(1.2, room.ceilH - 0.65), fxRng.range(-2.35, 2.35),
+        fxRng.range(-0.05, 0.05), fxRng.range(-0.07, 0.03), fxRng.range(-0.05, 0.05),
+        room.biome.sun[0] * 0.95, room.biome.sun[1] * 1.0, room.biome.sun[2] * 1.05,
+        fxRng.range(3.2, 6.2), fxRng.range(0.014, 0.024), 0, 0.26
+      );
+    }
 
     // Update active magic orbs & arrows
     for (let i = 0; i < MAX_PROJ; i++) {
@@ -764,14 +798,14 @@
       if (py[i] < 0.05) { py[i] = 0.05; pvy[i] *= -0.25; pvx[i] *= 0.6; pvz[i] *= 0.6; }
     }
 
-    // Editorial Asymmetric Title Composition (hero left-foreground, lit gothic gate center-left, menu panel right!)
+    // Editorial Asymmetric Title Composition (hero framed comfortably in left third with generous sword-hilt margin, lit gothic gate center, menu panel right!)
     if (screen !== 'play') {
       if (screen === 'title') {
-        const sway = Math.sin(time * 0.24) * 0.28;
-        camCurX = 0.45 + sway * 0.45;
-        camCurY = 2.08 + Math.sin(time * 0.36) * 0.04;
-        camCurZ = room.halfD - 3.6;
-        camLookX = -0.35; camLookY = 1.48; camLookZ = -room.halfD + 3.2;
+        const sway = Math.sin(time * 0.24) * 0.22;
+        camCurX = 0.52 + sway * 0.35;
+        camCurY = 1.98 + Math.sin(time * 0.36) * 0.035;
+        camCurZ = room.halfD - 3.05;
+        camLookX = -0.22; camLookY = 1.38; camLookZ = -room.halfD + 3.0;
       }
       return;
     }
@@ -977,10 +1011,14 @@
         enemy.vz = lerp(enemy.vz, Math.cos(enemy.yaw) * enemy.atk.lunge, dt * 14);
         if (enemy.atk.name === 'leap') enemy.jumpY = Math.sin(t * PI) * 0.95;
         drawCharacter(nullRenderer, enemy, false, time, 0, heroMeshes);
+        const eTipK = enemy.archetype.weapon === 'twinblades' ? 0.78 : 0.94;
+        const etx = lerp(enemy.wepBaseWorld[0], enemy.wepTipWorld[0], eTipK);
+        const ety = lerp(enemy.wepBaseWorld[1], enemy.wepTipWorld[1], eTipK);
+        const etz = lerp(enemy.wepBaseWorld[2], enemy.wepTipWorld[2], eTipK);
         eTrailCount = pushTrailSampleTo(
           eTBx, eTBy, eTBz, eTTx, eTTy, eTTz, eTrailCount,
           enemy.wepBaseWorld[0], enemy.wepBaseWorld[1], enemy.wepBaseWorld[2],
-          enemy.wepTipWorld[0], enemy.wepTipWorld[1], enemy.wepTipWorld[2]
+          etx, ety, etz
         );
         eTrailAlpha = 1.0; eTrailHeavy = !!enemy.atk.heavy;
         if (!enemy.atkHitDone && t >= 0.30 && player.state !== 'dead') {
@@ -1096,8 +1134,8 @@
       envObj.camX = 1.38; envObj.camY = 2.48; envObj.camZ = room.halfD - 0.72;
       envObj.lookX = -0.10; envObj.lookY = 0.82; envObj.lookZ = -1.0;
     } else if (pose === 2) {
-      envObj.camX = player.x + 1.25; envObj.camY = 1.44; envObj.camZ = player.z - 2.38;
-      envObj.lookX = player.x; envObj.lookY = 1.02; envObj.lookZ = player.z;
+      envObj.camX = player.x + 1.48; envObj.camY = 1.56; envObj.camZ = player.z - 2.84;
+      envObj.lookX = player.x; envObj.lookY = 1.12; envObj.lookZ = player.z;
     } else if (pose === 3) {
       const mx = (player.x + (enemy ? enemy.x : 0)) * 0.5, mz = (player.z + (enemy ? enemy.z : 0)) * 0.5;
       envObj.camX = mx + 4.2; envObj.camY = 1.95; envObj.camZ = mz + 2.6;
@@ -1140,8 +1178,8 @@
         const w1 = 0.18 + 0.52 * Math.pow(1.0 - f1, 1.5);
         const ax0 = lerp(rawBx0, rawBx1, s0), ay0 = lerp(rawBy0, rawBy1, s0), az0 = lerp(rawBz0, rawBz1, s0);
         const ax1 = lerp(rawBx0, rawBx1, s1), ay1 = lerp(rawBy0, rawBy1, s1), az1 = lerp(rawBz0, rawBz1, s1);
-        const c0x = tx0 + (tx1 - tP) * 0.22, c0y = ty0 + (ty1 - tPy) * 0.22, c0z = tz0 + (tz1 - tPz) * 0.22;
-        const c1x = tx1 - (tN - tx0) * 0.22, c1y = ty1 - (tNy - ty0) * 0.22, c1z = tz1 - (tNz - tz0) * 0.22;
+        const c0x = tx0 + (tx1 - tP) * 0.12, c0y = ty0 + (ty1 - tPy) * 0.12, c0z = tz0 + (tz1 - tPz) * 0.12;
+        const c1x = tx1 - (tN - tx0) * 0.12, c1y = ty1 - (tNy - ty0) * 0.12, c1z = tz1 - (tNz - tz0) * 0.12;
         const u0 = 1 - s0, u1 = 1 - s1;
         const px0 = u0*u0*u0*tx0 + 3*u0*u0*s0*c0x + 3*u0*s0*s0*c1x + s0*s0*s0*tx1;
         const py0 = u0*u0*u0*ty0 + 3*u0*u0*s0*c0y + 3*u0*s0*s0*c1y + s0*s0*s0*ty1;
@@ -1159,11 +1197,11 @@
   function submitSlashRibbon() {
     submitRibbon(
       tBx, tBy, tBz, tTx, tTy, tTz, trailCount, trailAlpha, player, player.state === 'attack',
-      trailHeavy ? 1.48 : 1.10, trailHeavy ? 0.86 : 1.18, trailHeavy ? 0.28 : 1.42
+      trailHeavy ? 1.72 : 1.15, trailHeavy ? 1.04 : 1.22, trailHeavy ? 0.36 : 1.48
     );
     if (enemy && eTrailCount >= 2 && eTrailAlpha > 0.02) {
       submitRibbon(
-        eTBx, eTBy, eTBz, eTTx, eTTy, eTTz, eTrailCount, eTrailAlpha, enemy, enemy.state === 'active',
+        eTBx, eTBy, eTBz, eTTx, eTTy, eTTz, eTrailCount, eTrailAlpha, enemy, false,
         enemy.glowCol[0] * 1.45, enemy.glowCol[1] * 1.45, enemy.glowCol[2] * 1.45
       );
     }
@@ -1191,7 +1229,8 @@
     renderer.beginFrame();
 
     renderer.submitMesh(room.staticMesh, matStatic, 0, 1, 1, 1, true);
-    renderer.submitMesh(room.ceilingMesh, matStatic, 0, 1, 1, 1, true);
+    // Ceiling does not shadow-occlude moonlight so no stark rectangular light patch projects onto the red carpet!
+    renderer.submitMesh(room.ceilingMesh, matStatic, 0, 1, 1, 1, false);
 
     m4Identity(matDoor);
     m4Translate(matDoor, matDoor, 0, room.doorOpen * (room.doorH + 0.14), -room.halfD + 0.04);
@@ -1218,9 +1257,9 @@
     lastAnimTime = time;
     const aa = renderer.actorsArr;
     if (screen === 'title') {
-      // Heroic Title Staging: Warrior larger in left third showing armor, sword & curved shield!
+      // Heroic Title Staging: Warrior comfortably framed in left third with clear breathing margin around right gauntlet & sword hilt!
       const sx0 = player.x, sz0 = player.z, sy0 = player.yaw;
-      player.x = -1.65; player.z = 3.85; player.yaw = 0.58;
+      player.x = -1.18; player.z = 3.25; player.yaw = 0.44;
       drawCharacter(renderer, player, true, time, rDt, heroMeshes);
       aa[0] = player.x; aa[1] = 0; aa[2] = player.z; aa[3] = player.radius * 1.15;
       aa[7] = 0;
@@ -1259,9 +1298,18 @@
     let nL = 0;
     for (let i = 0; i < room.torches.length && nL < 6; i++) {
       const t = room.torches[i];
-      const flick = 0.86 + 0.14 * Math.sin(time * 9.3 + i * 2.1) * Math.cos(time * 15.7 + i);
+      // Multi-harmonic organic firelight flicker (intensity + subtle micro-position shimmer, zero allocations)
+      const ph = time + i * 1.93;
+      const flick = 0.85
+        + 0.08 * Math.sin(ph * 7.4)
+        + 0.05 * Math.sin(ph * 13.7 + 1.3)
+        + 0.035 * Math.cos(ph * 23.1 + i * 2.7);
+      const jit = t.isBrazier ? 0.045 : 0.025;
       const o = nL * 4;
-      lp[o] = t.x; lp[o + 1] = t.y; lp[o + 2] = t.z; lp[o + 3] = t.radius;
+      lp[o] = t.x + Math.sin(ph * 11.3) * jit;
+      lp[o + 1] = t.y + Math.cos(ph * 14.9 + 0.7) * jit * 0.85;
+      lp[o + 2] = t.z + Math.cos(ph * 9.7 + 1.9) * jit;
+      lp[o + 3] = t.radius;
       lc[o] = t.col[0]; lc[o + 1] = t.col[1]; lc[o + 2] = t.col[2]; lc[o + 3] = t.intensity * flick;
       nL++;
     }
@@ -1294,8 +1342,14 @@
     } else if (screen === 'title') {
       // Dedicated warm key & low rim light sculpting knight head-to-sabatons cleanly
       const o = nL * 4;
-      lp[o] = -3.4; lp[o + 1] = 1.85; lp[o + 2] = 5.6; lp[o + 3] = 15.0;
-      lc[o] = 1.0; lc[o + 1] = 0.60; lc[o + 2] = 0.24; lc[o + 3] = 7.4;
+      lp[o] = -2.85; lp[o + 1] = 2.05; lp[o + 2] = 5.15; lp[o + 3] = 15.5;
+      lc[o] = 1.0; lc[o + 1] = 0.60; lc[o + 2] = 0.24; lc[o + 3] = 7.8;
+      nL++;
+    } else if (fixedPose === 7) {
+      // Dedicated warm key sculpting Archer's drawn Vine Bow, taut V-bowstring, nocked arrow & vine-wrapped enemy
+      const o = nL * 4;
+      lp[o] = -2.35; lp[o + 1] = 2.45; lp[o + 2] = 2.85; lp[o + 3] = 14.5;
+      lc[o] = 1.0; lc[o + 1] = 0.64; lc[o + 2] = 0.28; lc[o + 3] = 7.0;
       nL++;
     } else if (combatLight > 0.02) {
       const o = nL * 4;
@@ -1384,15 +1438,31 @@
       }
     }
 
-    // Organic flickering pointed flame tongues cleanly seated atop coals & wall sconces
+    // Organic flickering pointed flame tongues cleanly seated atop coals & wall sconces + rising smoke wisps & alcove candles
+    const lowGfxFx = renderer.isLowGfx();
     for (let i = 0; i < room.torches.length; i++) {
       const t = room.torches[i];
       if (t.isBrazier) {
         renderer.pushFlame(t.x, t.y - 0.26, t.z, 0.27, 0.68, t.col[0], t.col[1], t.col[2], time + i * 1.7);
         renderer.pushFlame(t.x - 0.10, t.y - 0.26, t.z + 0.04, 0.20, 0.52, t.col[0], t.col[1] * 0.9, t.col[2] * 0.8, time * 1.15 + i * 3.1 + 1.2);
         renderer.pushFlame(t.x + 0.10, t.y - 0.26, t.z - 0.04, 0.19, 0.48, t.col[0], t.col[1] * 0.85, t.col[2] * 0.7, time * 0.92 + i * 2.3 + 2.4);
+        if (!lowGfxFx) {
+          for (let w = 0; w < 3; w++) {
+            const ph = (time * 0.24 + i * 0.37 + w * 0.333) % 1.0;
+            const swX = Math.sin(ph * 5.2 + i + w * 2.1) * (0.08 + ph * 0.18);
+            const swZ = Math.cos(ph * 4.4 + i * 1.7 + w) * (0.08 + ph * 0.16);
+            const wa = Math.sin(ph * PI) * 0.052;
+            renderer.pushSprite(t.x + swX, t.y + 0.42 + ph * 1.85, t.z + swZ, 0.28 + ph * 0.42, 0.08, 0.072, 0.082, wa);
+          }
+        }
       } else {
         renderer.pushFlame(t.x, t.y - 0.02, t.z, 0.11, 0.32, t.col[0], t.col[1], t.col[2], time + i * 2.1);
+      }
+    }
+    if (!lowGfxFx && room.candles) {
+      for (let i = 0; i < room.candles.length; i++) {
+        const c = room.candles[i];
+        renderer.pushFlame(c.x, c.y, c.z, 0.036, 0.105, c.col[0], c.col[1] * 0.90, c.col[2] * 0.60, time * 1.15 + i * 2.37);
       }
     }
 
@@ -1635,6 +1705,7 @@
     setCombatShowcase() {
       openScreen('play');
       fixedPose = 0; damagePulse = 0; hitstop = 0; shakeMag = 0;
+      calloutTimer = 0; ui.callout.classList.remove('show');
       doorBannerTimer = 0; ui.doorBanner.style.opacity = '0';
       player.x = -0.55; player.z = 1.50; player.yaw = Math.atan2(0.93, -2.5);
       player.vx = 0; player.vz = 0; player.state = 'idle'; player.stateTimer = 0; player.snapPose = true;
@@ -1642,11 +1713,11 @@
       enemy.x = 0.38; enemy.z = -1.00; enemy.yaw = Math.atan2(-0.93, 2.5);
       enemy.vx = 0; enemy.vz = 0; enemy.hitFlash = 0; enemy.snapPose = true;
       lockedOn = true;
-      player.forceBlockTimer = 0.45;
+      player.forceBlockTimer = 0.95;
       player.blocking = player.weapon.canBlock;
       enemy.state = 'windup';
       enemy.atk = enemy.archetype.attacks[2] || enemy.archetype.attacks[0];
-      enemy.stateTimer = enemy.atk.wind * 0.88;
+      enemy.stateTimer = enemy.atk.wind * 0.96;
       const dx = enemy.x - player.x, dz = enemy.z - player.z;
       camYaw = Math.atan2(-dx, -dz); camPitch = 0.35;
       camCurX = player.x + Math.sin(camYaw) * Math.cos(camPitch) * 5.65 + Math.cos(camYaw) * 1.55;
@@ -1660,38 +1731,44 @@
     },
     triggerSlashShowcase() {
       openScreen('play');
-      fixedPose = 0; damagePulse = 0;
+      fixedPose = 0; damagePulse = 0; hitstop = 0; shakeMag = 0;
+      calloutTimer = 0; ui.callout.classList.remove('show');
       doorBannerTimer = 0; ui.doorBanner.style.opacity = '0';
       player.x = -0.78; player.z = 1.85; player.yaw = Math.atan2(1.26, -3.0);
+      player.vx = 0; player.vz = 0; player.snapPose = true;
       enemy.x = 0.48; enemy.z = -1.15; enemy.yaw = Math.atan2(-1.26, 3.0);
+      enemy.vx = 0; enemy.vz = 0; enemy.snapPose = true;
       lockedOn = true;
       startPlayerAttack(true);
-      for (let k = 0; k < 18; k++) stepSim(FIXED_DT, input.state);
-      // Visible stagger reaction + glowing impact sparks directly on enemy chestplate + unobstructed 3/4 lateral camera!
+      // Clear hitstop inside loop so 11-12 dense live blade-anchored trail points populate cleanly to peak mid-swing!
+      for (let k = 0; k < 25; k++) { hitstop = 0; stepSim(FIXED_DT, input.state); }
+      // Visible stagger reaction + dense blazing golden-white 3D slash ribbon + molten impact sparks + frozen 3/4 lateral camera!
       enemy.hitFlash = 0.85; enemy.state = 'stagger'; enemy.stateTimer = 1.8;
+      trailAlpha = 1.0; trailHeavy = true;
       for (let i = 0; i < MAX_P; i++) if (pActive[i] && pGrav[i] < -1.0) pActive[i] = 0;
       drawCharacter(nullRenderer, player, true, time, 0, heroMeshes);
       const ix = lerp(player.x, enemy.x, 0.72);
       const iy = 1.28;
       const iz = lerp(player.z, enemy.z, 0.72);
-      for (let i = 0; i < 32; i++) {
-        const sp = fxRng.range(2.2, 4.4);
-        const svx = fxRng.range(-0.45, 1.15) * sp;
-        const svy = fxRng.range(0.15, 0.90) * sp;
-        const svz = fxRng.range(-0.90, 0.35) * sp;
+      for (let i = 0; i < 38; i++) {
+        const sp = fxRng.range(2.4, 4.8);
+        const svx = fxRng.range(-0.55, 1.25) * sp;
+        const svy = fxRng.range(0.15, 0.95) * sp;
+        const svz = fxRng.range(-0.95, 0.40) * sp;
         spawnParticle(
-          ix + fxRng.range(-0.08, 0.08), iy + fxRng.range(-0.08, 0.08), iz + fxRng.range(-0.08, 0.08),
-          svx, svy, svz, 1.85, 1.12, 0.38,
-          fxRng.range(0.18, 0.34), fxRng.range(0.028, 0.040), -8.5, 0.98
+          ix + fxRng.range(-0.09, 0.09), iy + fxRng.range(-0.09, 0.09), iz + fxRng.range(-0.09, 0.09),
+          svx, svy, svz, 1.90, 1.18, 0.42,
+          fxRng.range(0.22, 0.38), fxRng.range(0.030, 0.044), -8.5, 0.98
         );
       }
-      combatLight = 1.45;
+      combatLight = 1.55;
       combatLightPos[0] = ix; combatLightPos[1] = 1.35; combatLightPos[2] = iz;
       combatLightCol[0] = 1.0; combatLightCol[1] = 0.78; combatLightCol[2] = 0.32;
-      hitstop = 0;
+      hitstop = 0; shakeMag = 0;
+      fixedPose = 8;
       const mx = (player.x + enemy.x) * 0.5, mz = (player.z + enemy.z) * 0.5;
-      camCurX = mx + 2.85; camCurY = 2.10; camCurZ = mz + 3.25;
-      camLookX = mx; camLookY = 1.25; camLookZ = mz;
+      camCurX = mx + 2.85; camCurY = 2.08; camCurZ = mz + 3.22;
+      camLookX = mx; camLookY = 1.24; camLookZ = mz;
       renderScene();
       updateHud();
     },
@@ -1710,15 +1787,24 @@
     },
     setupArcherVineShowcase() {
       openScreen('play'); fixedPose = 0; damagePulse = 0; hitstop = 0;
+      calloutTimer = 0; ui.callout.classList.remove('show');
+      doorBannerTimer = 0; ui.doorBanner.style.opacity = '0';
       applyPlayerClass('archer', true); equipWeapon('bow_vine');
-      player.x = -0.9; player.z = 2.9; player.yaw = Math.atan2(1.3, -4.4); player.snapPose = true;
-      enemy.x = 0.4; enemy.z = -1.5; enemy.yaw = Math.atan2(-1.3, 4.4);
+      player.x = -0.35; player.z = 2.05;
+      enemy.x = 0.65; enemy.z = -1.35;
+      player.yaw = Math.atan2(enemy.x - player.x, enemy.z - player.z);
+      enemy.yaw = Math.atan2(player.x - enemy.x, player.z - enemy.z);
+      player.vx = 0; player.vz = 0; enemy.vx = 0; enemy.vz = 0;
       enemy.freezeTimer = 0; enemy.slowTimer = 0; enemy.shockTimer = 0;
       enemy.vineTimer = 2.6; enemy.hitFlash = 0; enemy.snapPose = true;
       lockedOn = true; startPlayerAttack(false);
-      for (let k = 0; k < 8; k++) stepSim(FIXED_DT, input.state);
-      camCurX = -2.55; camCurY = 1.95; camCurZ = 2.55;
-      camLookX = -0.25; camLookY = 1.25; camLookZ = 0.4;
+      // Advance to exact 98% peak bow draw (bowDrawing === true, just before arrow release at t=0.42)
+      for (let k = 0; k < 11; k++) stepSim(FIXED_DT, input.state);
+      player.snapPose = true; enemy.snapPose = true;
+      fixedPose = 7;
+      // Pulled back cleanly so Draven's full giant war-mace + horned helm AND Archer's full boots/bow/arrow fit 1920x1080!
+      camCurX = -5.05; camCurY = 2.12; camCurZ = 3.20;
+      camLookX = 0.08; camLookY = 1.42; camLookZ = 0.25;
       renderScene(); updateHud();
     },
     defeatEnemyNow(openCardsFlag) {

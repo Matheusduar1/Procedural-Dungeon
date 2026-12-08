@@ -86,7 +86,15 @@ const INTERNAL_MAP = [
   ['createHeroMeshes', '_cHM'], ['addVineCoil', '_aVC'], ['addIcePrison', '_aIP'],
   ['spawnPlayerProjectile', '_sPP'], ['pendingCardDraft', '_pCD'], ['applyPlayerClass', '_aPC'],
   ['rollRoomCards', '_rRC'], ['openCardDraft', '_oCD'], ['forceBlockTimer', '_fBT'],
-  ['frostStacks', '_frS'], ['vineStacks', '_vnS'], ['atkSpdMul', '_aSM']
+  ['frostStacks', '_frS'], ['vineStacks', '_vnS'], ['atkSpdMul', '_aSM'],
+  ['makeDepthTex', '_mDT'], ['addRibArc', '_aRA'], ['addCandleCluster', '_aCC'],
+  ['colOffsets', '_cOf'], ['darkIron', '_dIr'], ['waxCol', '_wCl'],
+  ['candles', '_cnd'], ['lowGfxFx', '_lGF'], ['addTubeSeg', '_aTS'],
+  ['addBowString', '_aBS'], ['bowStrIdle', '_bSI'], ['bowStrDrawn', '_bSD'],
+  ['nockedArrow', '_nAr'], ['bowSpan', '_bSp'], ['darkLeather', '_dLt'],
+  ['parchment', '_prc'], ['addSpire', '_aSr'], ['rivetCol', '_rCl'],
+  ['cardIcon', '_cIc'], ['bowDrawK', '_bDK'], ['rArmYaw', '_rAY'],
+  ['lArmYaw', '_lAY'], ['isBow', '_iBw'], ['jointCol', '_jCl'], ['jointMat', '_jMt']
 ];
 
 // Global Math & TypedArray aliases prepended cleanly (zero allocation, faster & much smaller!)
@@ -102,7 +110,13 @@ const GLSL_MAP = [
   ['vShadowPos', 'vS'], ['vWNorm', 'vN'], ['vWPos', 'vP'], ['vCol', 'vC'], ['vMat', 'vM'],
   ['sampleShadow', 'sS'], ['bumpNormal', 'bN'], ['evalPBR', 'eP'], ['vnoise', 'vN0'],
   ['hash31', 'h3'], ['puddleMask', 'pM'], ['floorGrime', 'fG'], ['cornerAO', 'cA'],
-  ['wallDist', 'wD'], ['isFloor', 'iF'], ['tonemap', 'tM'], ['lockedFog', 'lF'], ['openFog', 'oF']
+  ['wallDist', 'wD'], ['isFloor', 'iF'], ['tonemap', 'tM'], ['lockedFog', 'lF'], ['openFog', 'oF'],
+  ['ignNoise', 'iN'], ['linDepth', 'lD'], ['calcSSAO', 'cO'], ['stoneFade', 'sF'],
+  ['mossNoise', 'mN'], ['mossMask', 'mM'], ['waterAmt', 'wA'], ['detailFade', 'dF'],
+  ['brushCoord', 'bC'], ['edgeWear', 'eW'], ['edgeChip', 'eC'], ['tileTint', 'tT'],
+  ['crossWeave', 'cW'], ['aspectRad', 'aR'], ['distFade', 'dT'],
+  ['crackZone', 'ckZ'], ['geomRough', 'gmR'], ['specAtten', 'spA'],
+  ['sootPatch', 'stP'], ['oxMask', 'oxM'], ['bEdge', 'bdE']
 ];
 
 const isWord = (c) => /[A-Za-z0-9_$]/.test(c);
@@ -243,10 +257,20 @@ const jsMin = minifyJs(rawJs);
 new Function(jsMin);
 
 const tpl = compactHtml(fs.readFileSync(tplPath, 'utf8'));
-// Pack minified JS via standard deflate-raw + native browser DecompressionStream (works offline on file://, zero deps, no eval!)
-const deflatedB64 = zlib.deflateRawSync(Buffer.from(jsMin, 'utf8'), { level: 9 }).toString('base64');
-const loader = `(async()=>{const b=Uint8Array.from(atob('${deflatedB64}'),c=>c.charCodeAt(0)),s=new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))),e=document.createElement('script');e.textContent=await s.text();document.body.appendChild(e)})();`;
-const finalHtml = tpl.replace('/*__BUNDLE_JS__*/', () => loader);
+// Pack minified CSS + body HTML + JS via standard deflate-raw + native browser DecompressionStream (works offline on file://, zero deps, no eval!)
+const cssM = tpl.match(/<style>([\s\S]*?)<\/style>/);
+const bodyM = tpl.match(/<body>([\s\S]*?)<script>\s*\/\*__BUNDLE_JS__\*\/\s*<\/script><\/body>/);
+let finalHtml;
+if (cssM && bodyM) {
+  const payload = `${cssM[1]}\x1f${bodyM[1]}\x1f${jsMin}`;
+  const deflatedB64 = zlib.deflateRawSync(Buffer.from(payload, 'utf8'), { level: 9 }).toString('base64');
+  const headClean = tpl.slice(0, tpl.indexOf('<body>')).replace(/<style>[\s\S]*?<\/style>/, '');
+  finalHtml = `${headClean}<body style="margin:0;background:#050609"><script>(async()=>{const b=Uint8Array.from(atob('${deflatedB64}'),c=>c.charCodeAt(0)),t=(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\\x1f'),s=document.createElement('style'),e=document.createElement('script');s.textContent=t[0];document.head.appendChild(s);document.body.innerHTML=t[1];e.textContent=t[2];document.body.appendChild(e)})();</script></body></html>`;
+} else {
+  const deflatedB64 = zlib.deflateRawSync(Buffer.from(jsMin, 'utf8'), { level: 9 }).toString('base64');
+  const loader = `(async()=>{const b=Uint8Array.from(atob('${deflatedB64}'),c=>c.charCodeAt(0)),s=new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))),e=document.createElement('script');e.textContent=await s.text();document.body.appendChild(e)})();`;
+  finalHtml = tpl.replace('/*__BUNDLE_JS__*/', () => loader);
+}
 
 fs.writeFileSync(outPath, finalHtml, 'utf8');
 const bytes = Buffer.byteLength(finalHtml, 'utf8');
