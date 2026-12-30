@@ -70,6 +70,18 @@
     pAlpha[i] = alpha === undefined ? 0.92 : alpha;
   }
 
+  // Soft grey dust hugging the floor
+  function puff(x, z, n, w, s) {
+    for (let i = 0; i < n; i++) spawnParticle(x + fxRng.range(-w, w), 0.08, z + fxRng.range(-w, w), fxRng.range(-s, s), fxRng.range(0.2, 0.7), fxRng.range(-s, s), 0.030, 0.026, 0.022, fxRng.range(0.5, 0.9), fxRng.range(0.30, 0.52), -0.4, 0.30);
+  }
+
+  // The blow lands when the steel really reaches the body, not only at the scripted instant
+  function touches(a, b) {
+    const B = a.wepBaseWorld, T = a.wepTipWorld, h = b.sy || 1, r = 0.30 * h;
+    for (let k = 0.4; k < 1.01; k += 0.15) if (Math.hypot(lerp(B[0], T[0], k) - b.x, lerp(B[2], T[2], k) - b.z) < r && lerp(B[1], T[1], k) < 1.85 * h) return true;
+    return false;
+  }
+
   function spawnBurst(x, y, z, count, speed, r, g, b, size, grav) {
     for (let i = 0; i < count; i++) {
       const a = fxRng.next() * TAU;
@@ -86,7 +98,7 @@
   }
 
   // True World-Space Blade-Anchored Slash Ribbon Ring Buffer (zero allocation, 100% locked to live sword!)
-  const MAX_TRAIL = 28;
+  const MAX_TRAIL = 72;
   const tBx = new Float32Array(MAX_TRAIL), tBy = new Float32Array(MAX_TRAIL), tBz = new Float32Array(MAX_TRAIL);
   const tTx = new Float32Array(MAX_TRAIL), tTy = new Float32Array(MAX_TRAIL), tTz = new Float32Array(MAX_TRAIL);
   let trailCount = 0, trailAlpha = 0, trailHeavy = false;
@@ -95,7 +107,6 @@
   let eTrailCount = 0, eTrailAlpha = 0, eTrailHeavy = false;
   let ringX = 0, ringZ = 0, ringRad = 0, ringMaxRad = 3.5, ringLife = 0, ringMaxLife = 0.55;
   const ringCol = new Float32Array([1.0, 0.45, 0.14]);
-  const nullRenderer = { submitMesh() {} };
 
   function pushTrailSampleTo(arrBx, arrBy, arrBz, arrTx, arrTy, arrTz, count, bx, by, bz, tx, ty, tz) {
     if (count < MAX_TRAIL) {
@@ -122,27 +133,28 @@
   const projOut = new Float32Array(3);
   const camArr = new Float32Array(3);
   const matStatic = m4Create();
+  const SUN_K = 8.0, EXPO = 3.6;
   const matDoor = m4Create();
   const matSeal = m4Create();
   const envObj = {
     camX: 0, camY: 3, camZ: 8, lookX: 0, lookY: 1.4, lookZ: 0,
-    fov: 52 * DEG2RAD, time: 0,
+    fov: 48 * DEG2RAD, time: 0,
     sunDir: new Float32Array([0.22, 0.94, 0.24]),
     sunCol: new Float32Array(3),
     skyCol: new Float32Array(3),
     groundCol: new Float32Array(3),
     fogCol: new Float32Array(3),
-    fogDens: 0.036, roomHalfW: 9, roomHalfD: 11, wetness: 0.3, doorOpen: 0,
-    numLights: 0, numProps: 0, exposure: 1.24, bloomStrength: 0.42, damagePulse: 0, fade: 0
+    fogDens: 0.036, room: new Float32Array(3), stone: new Float32Array(3), focus: new Float32Array(4), key: -1, wetness: 0.3, doorOpen: 0,
+    numLights: 0, numShadow: 0, exposure: 1.24, haze: 1, damagePulse: 0, fade: 0
   };
 
   const heroMeshes = createHeroMeshes(gl);
   const RELICS = [
-    { kind:'relic', id:'hp',    tag:'RELÍQUIA', title:'Coração de Ferro', desc:'+25 Vida Máxima e cura imediata', apply() { player.maxHp += 25; player.hp = Math.min(player.maxHp, player.hp + 45); } },
-    { kind:'relic', id:'atk',   tag:'RELÍQUIA', title:'Fúria Rúnica',     desc:'+18% de dano em todos os ataques', apply() { player.dmgMul += 0.18; } },
-    { kind:'relic', id:'spd',   tag:'RELÍQUIA', title:'Vento Veloz',      desc:'+15% de velocidade de ataque',     apply() { player.atkSpdMul += 0.15; } },
-    { kind:'relic', id:'sp',    tag:'RELÍQUIA', title:'Fôlego Eterno',    desc:'+25 Estamina Máxima e +1 Frasco',  apply() { player.maxSp += 25; player.sp = player.maxSp; player.maxFlasks = Math.min(5, player.maxFlasks + 1); player.flasks++; } },
-    { kind:'relic', id:'post',  tag:'RELÍQUIA', title:'Impacto Bruto',    desc:'+35% de dano de quebra de postura', apply() { player.postMul += 0.35; } }
+    { kind:'relic', id:'hp',    tag:'RELÍQUIA', title:'Coração de Ferro', col:[1,0.22,0.14], desc:'+25 de vida máxima e cura 45 na hora', apply() { player.maxHp += 25; player.hp = Math.min(player.maxHp, player.hp + 45); } },
+    { kind:'relic', id:'atk',   tag:'RELÍQUIA', title:'Fúria Rúnica', col:[1,0.42,0.12], desc:'+18% de dano em todos os ataques', apply() { player.dmgMul += 0.18; } },
+    { kind:'relic', id:'spd',   tag:'RELÍQUIA', title:'Vento Veloz', col:[0.45,0.85,1], desc:'+15% de velocidade de ataque',     apply() { player.atkSpdMul += 0.15; } },
+    { kind:'relic', id:'sp',    tag:'RELÍQUIA', title:'Fôlego Eterno', col:[1,0.66,0.2], desc:'+25 de estamina máxima e +1 frasco de cura',  apply() { player.maxSp += 25; player.sp = player.maxSp; player.maxFlasks = Math.min(5, player.maxFlasks + 1); player.flasks = Math.min(player.maxFlasks, player.flasks + 1); } },
+    { kind:'relic', id:'post',  tag:'RELÍQUIA', title:'Impacto Bruto', col:[0.85,0.72,0.5], desc:'+35% de dano de quebra de postura', apply() { player.postMul += 0.35; } }
   ];
 
   // Preallocated Projectile Pool (Magic Orbs & Arrows)
@@ -203,8 +215,8 @@
     atkHeavy: false, atkHitDone: false, projFired: false,
     blocking: false, forceBlockTimer: 0, blockStartTime: -10,
     iframes: 0, rollDx: 0, rollDz: -1,
-    walkPhase: 0, stepAccum: 0, hitFlash: 0,
-    pose: new Float32Array(21), poseInit: false, snapPose: true,
+    hitFlash: 0,
+    snapPose: true, kick: 0,
     wepTipWorld: new Float32Array(3),
     wepBaseWorld: new Float32Array(3)
   };
@@ -217,7 +229,7 @@
     player.atkDur = w.dur / player.atkSpdMul;
     player.snapPose = true;
     if (ui.weaponBadge) {
-      ui.weaponBadge.textContent = `${CLASSES[player.classId].name} · ${w.name}${w.canBlock ? '' : ' (Sem Escudo)'}`;
+      ui.weaponBadge.textContent = `${CLASSES[player.classId].name} · ${w.name}`;
     }
   }
 
@@ -229,7 +241,7 @@
       player.dmgMul = 1.0; player.atkSpdMul = 1.0; player.postMul = 1.0;
       player.maxHp = c.hp; player.hp = c.hp; player.displayHp = c.hp;
       player.maxSp = c.sp; player.sp = c.sp; player.displaySp = c.sp;
-      player.maxFlasks = 3; player.flasks = 3;
+      player.maxFlasks = 3; player.flasks = 3; player.relics = {};
     }
     equipWeapon(c.starter);
     for (const k in ui.clsBtns) if (ui.clsBtns[k]) ui.clsBtns[k].classList.toggle('sel', k === c.id);
@@ -237,54 +249,127 @@
   }
 
   function rollRoomCards() {
-    const pool = [];
+    const pool = [], rPool = RELICS.slice();
     for (const id in WEAPONS) {
       const w = WEAPONS[id];
-      if (w.cls === player.classId && w.id !== player.weaponId) pool.push({ kind:'wep', wep: w, tag: w.kind === 'magic' ? 'MAGIA' : (w.kind === 'bow' ? 'ARCO' : 'ARMA'), title: w.name, desc: w.desc });
+      if (w.cls === player.classId && w.id !== player.weaponId) pool.push({ kind:'wep', wep: w, tag: w.kind === 'magic' ? 'MAGIA' : (w.kind === 'bow' ? 'ARCO' : 'ARMA'), title: w.name, desc: w.desc, col: w.col || [1, 0.60, 0.28] });
     }
-    const rPool = RELICS.slice();
     const pick = (arr) => arr.splice(Math.floor(fxRng.next() * arr.length), 1)[0];
-    const out = [];
-    if (pool.length) out.push(pick(pool));
-    if (pool.length) out.push(pick(pool));
-    while (out.length < 3 && rPool.length) out.push(pick(rPool));
+    // Rooms alternate between two weapons + one relic and one weapon + two relics, so the build keeps growing
+    const out = [pick(pool)];
+    out.push(pick(roomIndex & 1 ? rPool : pool), pick(rPool));
     return out;
   }
 
+  // What the hero would really have in hand: the same multipliers the combat code uses
+  const cardStats = (w) => [
+    ['Dano', Math.round(w.dmg * player.dmgMul), 80], ['Golpes/s', Math.round(10 * player.atkSpdMul / w.dur) / 10, 5],
+    ['Postura', Math.round(w.post * player.postMul), 80], w.range ? ['Alcance', w.range, 3.6, ' m'] : ['Projétil', w.projSpd, 36, ' m/s'],
+    ['Estamina', w.spCost, 30], ['Vida máx.', player.maxHp, 260], ['Vida', Math.round(player.hp), 260], ['Fôlego', player.maxSp, 260], ['Frascos', player.maxFlasks, 5]
+  ];
+
+  let cardT = 0, cardPick = -1, artN = 3;
   function openCardDraft() {
     activeCards = rollRoomCards();
     pendingCardDraft = 0;
-    const cardIcon = (c) => {
-      const id = c.kind === 'wep' ? c.wep.id : c.id;
-      const p = c.tag === 'MAGIA' ? 'M8 1l2.2 4.8L15 8l-4.8 2.2L8 15l-2.2-4.8L1 8l4.8-2.2z'
-        : c.tag === 'ARCO' ? 'M12.5 2.5C8 2.5 4.5 6 4.5 10.5c0 1.2.3 2.3.8 3.2L13 6M13 3l-9.5 9.5M10 3h3v3'
-        : c.tag === 'RELÍQUIA' ? 'M8 1.5L13.5 8 8 14.5 2.5 8zM8 4.8L10.6 8 8 11.2 5.4 8z'
-        : id === 'dual_swords' ? 'M2.5 13.5L13 3m-2.5 0H13v2.5M13.5 13.5L3 3m2.5 0H3v2.5M4.5 10.5l1 1m6-1l-1 1'
-        : id === 'greatsword_2h' ? 'M8 1.2l1.8 2.2V10.5H6.2V3.4zM4 10.5h8M8 10.5v3.8M6.8 14.3h2.4'
-        : (id === 'mace_1h' || id === 'giant_mace_2h') ? 'M3 13l5.5-5.5M10.5 2.5l3 3-3.5 3.5-3-3zM12 1.8l2.2 2.2M8.2 3.2l-1.4-1.4M12.8 7.8l1.4 1.4'
-        : 'M13.5 2.5l-7 7m-2.5.5l2 2m-3.5 1.5l2.2-2.2M10.5 2.5h3v3';
-      return `<svg class="c-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="${p}"/></svg>`;
-    };
-    for (let i = 0; i < 3; i++) {
+    const now = cardStats(player.weapon), num = (v) => String(v).replace('.', ',');
+    activeCards.forEach((c, i) => {
+      const w = c.wep, chips = [];
+      let st;
+      if (w) {
+        st = cardStats(w).slice(0, 5);
+        if (w.canBlock) chips.push('Escudo'); else if (player.weapon.canBlock) chips.push('!Sem escudo');
+        if (w.canParry) chips.push('Parry');
+        if (w.grip === '2h') chips.push('Duas mãos');
+        if (w.shockwave) chips.push('Onda sísmica');
+        if (w.elem !== 'phys') chips.push({ fire: 'Fogo', ice: 'Congela', water: 'Lentidão', magic: 'Lentidão', lightning: 'Atordoa', vine: 'Prende' }[w.elem]);
+      } else {
+        // Try the relic on, read the numbers, put everything back
+        const keep = Object.assign({}, player);
+        c.apply(); st = cardStats(player.weapon).filter((q, k) => q[1] !== now[k][1]);
+        Object.assign(player, keep);
+        chips.push(c.id === 'hp' || c.id === 'sp' ? 'Permanente' : 'Vale para toda arma');
+        if (player.relics[c.id]) chips.push(`Já tem ${player.relics[c.id]}`);
+      }
+      const rows = st.map((q) => {
+        const o = now.find((n) => n[0] === q[0]), d = o ? Math.round((q[1] - o[1]) * 100) / 100 : 0, up = q[0] === 'Estamina' ? d < 0 : d > 0;
+        if (!w) return `<b class="c-big">${num(o[1])} <i>→</i> ${num(q[1])}</b><i>${q[0]}</i>`;
+        return `<i>${q[0]}</i><u style="--v:${Math.min(1, q[1] / q[2])};--o:${o ? Math.min(1, o[1] / q[2]) : 0}"></u><b>${num(q[1])}${q[3] || ''}</b><em class="${d ? (up ? 'up' : 'dn') : ''}">${d ? (d > 0 ? '+' : '−') + num(Math.abs(d)) : '='}</em>`;
+      }).join('');
       const btn = ui.cardBtns[i];
-      const c = activeCards[i];
-      if (btn && c) {
-        btn.innerHTML = `<div class="c-head"><span class="c-tag">${c.tag}</span>${cardIcon(c)}</div><span class="c-title">${c.title}</span><span class="c-desc">${c.desc}</span><span class="c-key">[Tecla ${i + 1}]</span>`;
-        btn.classList.toggle('focus', i === 0);
+      btn.innerHTML = `<canvas width="560" height="560"></canvas><span class="c-tag">${c.tag}</span><span class="c-title">${c.title}</span><span class="c-desc">${c.desc}</span><span class="c-st${w ? '' : ' rel'}">${rows}</span><span class="c-chips">${chips.map((t) => t[0] === '!' ? `<s>${t.slice(1)}</s>` : `<span>${t}</span>`).join('')}</span><span class="c-key">${i + 1}</span>`;
+      btn.style.setProperty('--c', `rgb(${c.col.map((v) => Math.round(90 + 165 * v)).join()})`);
+      btn.className = 'r-card';
+    });
+    focusCard(0);
+    cardT = time; cardPick = -1; artN = 0;
+    ui.menuCards.classList.remove('done');
+    openScreen('cards');
+  }
+
+  function focusCard(k) { for (let i = 0; i < 3; i++) ui.cardBtns[i].classList.toggle('focus', i === k); }
+
+  // Input path: ignores the presses left over from the fight, then lets the chosen card leave the table
+  function pickCard(i) {
+    if (cardPick >= 0 || time - cardT < 0.6) return;
+    cardPick = i; cardT = time; focusCard(i);
+    ui.menuCards.classList.add('done');
+    audio.cardSelect();
+  }
+
+  // Studio portrait of the reward, lit and shaded by the game's own renderer and copied into the card
+  const artM = m4Create();
+  function artPart(mesh, h, roll, yaw, x, y, z, str) {
+    const k = h / (mesh.y1 - mesh.y0);
+    m4Identity(artM); m4Translate(artM, artM, x, 1.5 + y, z); m4RotZ(artM, artM, roll); m4RotY(artM, artM, yaw);
+    m4Scale(artM, artM, k, k, k); m4Translate(artM, artM, 0, -(mesh.y0 + mesh.y1) / 2, 0);
+    renderer.submitMesh(mesh, artM, 0, 1, 1, 1);
+    if (str) { m4Scale(artM, artM, 1, str, 1); renderer.submitMesh(heroMeshes.bowStrIdle, artM, 0, 1, 1, 1); }
+  }
+  function drawArt(i) {
+    const c = activeCards[i], w = c.wep, e = envObj, H = PI / 2, lp = renderer.lightPosArr, lc = renderer.lightColArr, fov = e.fov;
+    renderer.beginFrame(); renderer.cut();
+    if (!w) artPart(heroMeshes.relics[c.id], 1.5, c.id === 'post' ? -0.5 : 0.06, c.id === 'post' ? 0.42 : 0.24, 0, 0, 0);
+    else {
+      const m = heroMeshes.weapons[w.id];
+      if (w.grip === 'dual') { artPart(m, 1.95, 0.62, H + 0.3, 0, 0, 0.1); artPart(heroMeshes.dualOff, 1.95, -0.62, H - 0.3, 0, 0, -0.1); }
+      else if (w.grip === 'staff') artPart(m, 3.3, -0.20, 0.5, -0.24, -1.05, 0);
+      else if (w.grip === 'bow') artPart(m, 1.95, -0.42, H + 0.35, -0.1, 0, 0, w.span);
+      else {
+        if (w.canBlock) artPart(heroMeshes.shield, 1.35, 0.14, -0.35, -0.22, -0.08, -0.5);
+        artPart(m, 2.15, -0.62, H + 0.35, 0.06, 0, 0);
       }
     }
-    openScreen('cards');
+    e.camX = e.lookX = e.lookZ = 0; e.camY = e.lookY = 1.5; e.camZ = 6; e.fov = 0.36;
+    e.sunCol.fill(0); e.skyCol.fill(0.022); e.groundCol.fill(0.012);
+    e.fogDens = e.haze = e.numShadow = e.damagePulse = e.fade = e.doorOpen = 0; e.key = -1; e.exposure = 3.4;
+    renderer.actorsArr[3] = renderer.actorsArr[7] = 0;
+    // Warm key, cold rim, and the element's own light from below
+    [[-2.6, 3.5, 2.6, 1, 0.74, 0.50, 26], [2.4, 2.8, -1.4, 0.50, 0.66, 1, 30], [1.7, 0.1, 1.5, ...c.col, 9]].forEach((q, k) => {
+      for (let j = 0; j < 3; j++) { lp[k * 4 + j] = q[j]; lc[k * 4 + j] = q[3 + j]; }
+      lp[k * 4 + 3] = 14; lc[k * 4 + 3] = q[6];
+    });
+    e.numLights = 3;
+    renderer.setCameraBasis(1, 0, 0, 0, 1, 0, 0, 1.5, 6);
+    for (let k = 1; k < 7; k++) renderer.pushSprite(0, 1.5, -1.6, k * 0.42, c.col[0] * 0.009, c.col[1] * 0.009, c.col[2] * 0.009, 1);
+    for (let k = 0; k < 5; k++) renderer.renderFrame(e);
+    e.fov = fov; e.haze = 1; renderer.cut();
+    const x = ui.cardBtns[i].firstChild.getContext('2d'), h = canvas.height;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(canvas, (canvas.width - h) / 2, 0, h, h, 0, 0, 560, 560);
   }
 
   function chooseCard(idx) {
     const c = activeCards[idx];
     if (!c) return;
-    audio.cardSelect();
+    if (cardPick < 0) audio.cardSelect();
     if (c.kind === 'wep') {
       equipWeapon(c.wep.id);
       showCallout(`${c.title.toUpperCase()} EQUIPADO!`, '#ffd478');
     } else {
       c.apply();
+      player.relics[c.id] = (player.relics[c.id] || 0) + 1;
+      player.atkDur = player.weapon.dur / player.atkSpdMul;
       showCallout(`${c.title.toUpperCase()}!`, '#88f0b8');
     }
     openScreen('play');
@@ -326,7 +411,7 @@
     }
   }
 
-  let camYaw = 0, camPitch = 0.34;
+  let camYaw = 0, camPitch = 0.26;
   let camCurX = 0, camCurY = 3.2, camCurZ = 10.5;
   let camLookX = 0, camLookY = 1.5, camLookZ = 2.0;
   let fixedPose = 0;
@@ -341,6 +426,7 @@
     roomIndex = idx;
     room = generateDungeonRoom(gl, roomIndex, runSeed);
     enemy = createProceduralEnemy(gl, roomIndex, runSeed, room);
+    renderer.bakeTorches(room.torches, [room.staticMesh, room.ceilingMesh]);
     lockedOn = false;
     pActive.fill(0);
     pjActive.fill(0);
@@ -364,7 +450,7 @@
       player.flasks = (idx % 5 === 0) ? player.maxFlasks : Math.min(player.maxFlasks, player.flasks + 1);
     }
 
-    camYaw = 0; camPitch = 0.34;
+    camYaw = 0; camPitch = 0.26;
     camCurX = player.x + 0.55; camCurY = 3.2; camCurZ = player.z + 4.8;
     camLookX = player.x; camLookY = 1.55; camLookZ = player.z - 2.4;
 
@@ -397,7 +483,7 @@
     ui.doorStatus.textContent = '● PORTA SELADA';
     ui.seedLabel.textContent = `SEMENTE #${runSeed}`;
     ui.enemyName.textContent = enemy.name;
-    ui.enemyHud.style.display = 'block';
+    setShow(ui.enemyHud, 'block');
     ui.enemyHud.style.opacity = '1';
     ui.doorBanner.className = 'door-banner locked';
     ui.doorBanner.textContent = 'PORTA SELADA — DERROTE O GUARDIÃO DA SALA';
@@ -458,7 +544,7 @@
     else { dx = Math.sin(player.yaw); dz = Math.cos(player.yaw); }
     player.rollDx = dx; player.rollDz = dz;
     audio.roll();
-    spawnBurst(player.x, 0.15, player.z, 12, 2.0, 0.45, 0.42, 0.38, 0.06, -2.5);
+    puff(player.x, player.z, 10, 0.3, 1.3);
   }
 
   function startPlayerHeal() {
@@ -516,24 +602,25 @@
 
     const hx = hitXOpt !== undefined ? hitXOpt : lerp(player.x, enemy.x, 0.65);
     const hz = hitZOpt !== undefined ? hitZOpt : lerp(player.z, enemy.z, 0.65);
-    const nx = dx / d, nz = dz / d;
+    const nx = dx / d, nz = dz / d, bw = player.wepBaseWorld, tw = player.wepTipWorld;
+    const hy = wep && wep.kind === 'melee' ? clamp(lerp(bw[1], tw[1], 0.7), 0.55, 1.75 * enemy.sy) : 1.24;
     const sc = (wep && wep.col) ? wep.col : [1.45, 0.88, 0.30];
-    const cnt = isHeavy ? 18 : 12;
+    const cnt = isHeavy ? 34 : 20;
     for (let i = 0; i < cnt; i++) {
-      const sp = fxRng.range(1.8, 3.8);
+      const sp = fxRng.range(1.4, 6.2);
       const spread = fxRng.range(-0.75, 0.75);
       const svx = (nx * 0.45 - nz * 0.85 + spread * 0.45) * sp;
       const svy = fxRng.range(0.55, 2.35);
       const svz = (nz * 0.45 + nx * 0.85 + spread * 0.45) * sp;
       spawnParticle(
-        hx + fxRng.range(-0.10, 0.10), 1.24 + fxRng.range(-0.10, 0.12), hz + fxRng.range(-0.10, 0.10),
-        svx, svy, svz, sc[0], sc[1], sc[2],
-        fxRng.range(0.18, 0.34), fxRng.range(0.028, 0.040), -9.0, 0.96
+        hx + fxRng.range(-0.10, 0.10), hy + fxRng.range(-0.05, 0.06), hz + fxRng.range(-0.10, 0.10),
+        svx, svy, svz, sc[0] * 2.2, sc[1] * 1.3, sc[2] * 1.1,
+        fxRng.range(0.12, 0.42), fxRng.range(0.010, 0.020), -9.0, 0.96
       );
     }
     combatLight = 0.85;
-    combatLightPos[0] = hx; combatLightPos[1] = 1.3; combatLightPos[2] = hz;
-    combatLightCol[0] = sc[0]; combatLightCol[1] = sc[1]; combatLightCol[2] = sc[2];
+    combatLightPos[0] = hx - nx * 0.25; combatLightPos[1] = hy + 0.15; combatLightPos[2] = hz - nz * 0.25;
+    for (let k = 0; k < 3; k++) combatLightCol[k] = lerp(sc[k], 0.9, 0.35);
 
     if (wep && wep.shockwave && enemy.hp > 0) {
       spawnShockRing(enemy.x, enemy.z, 3.25, [1.0, 0.56, 0.16]);
@@ -596,9 +683,9 @@
     ui.killsBadge.textContent = `DERROTADOS: ${kills}`;
     ui.doorStatus.className = 'unlocked';
     ui.doorStatus.textContent = '✦ PORTA DESTRANCADA';
-    ui.enemyHud.style.display = 'none';
-    ui.enemyHp.style.width = '0%';
-    ui.enemyTrail.style.width = '0%';
+    setShow(ui.enemyHud, 'none');
+    setBar(ui.enemyHp, 0);
+    setBar(ui.enemyTrail, 0);
     ui.doorBanner.className = 'door-banner unlocked';
     ui.doorBanner.textContent = 'PORTA DESTRANCADA — AVANCE PARA A PRÓXIMA SALA';
     ui.doorBanner.style.opacity = '1';
@@ -628,7 +715,7 @@
       player.sp = Math.max(0, player.sp - spCost);
       player.spRegenDelay = 0.72;
       player.hp = Math.max(1, player.hp - chip);
-      shakeMag = 0.14;
+      shakeMag = 0.14; player.kick = 1;
       // Spawn shield-block sparks directly at the Warrior's left-front raised shield face!
       const sx = player.x + Math.sin(player.yaw) * 0.52 + Math.cos(player.yaw) * 0.34;
       const sz = player.z + Math.cos(player.yaw) * 0.52 - Math.sin(player.yaw) * 0.34;
@@ -649,11 +736,16 @@
     }
 
     player.hp = Math.max(0, player.hp - dmg);
-    player.hitFlash = 1.0; damagePulse = 1.0; hitstop = 0.055; shakeMag = 0.22;
+    player.hitFlash = 1.0; damagePulse = 1.0; hitstop = 0.075; shakeMag = 0.22;
     audio.playerHurt(); input.rumble(0.85, 0.65, 220);
     const d = dist || 1;
     player.vx += (dx / d) * 4.8; player.vz += (dz / d) * 4.8;
-    spawnBurst(player.x, 1.2, player.z, 24, 4.8, 0.95, 0.16, 0.12, 0.055, -8.5);
+    // The body gives way in the very frame of the blow, sparks fly off the plate, dust jumps from the floor
+    const t = enemy.wepTipWorld, b = enemy.wepBaseWorld, hx = lerp(player.x, lerp(b[0], t[0], 0.8), 0.4), hz = lerp(player.z, lerp(b[2], t[2], 0.8), 0.4), side = Math.sign(Math.sin(enemy.yaw - player.yaw)) || 1;
+    player.rig.fp -= atk.heavy ? 0.34 : 0.20; player.rig.fy += side * (atk.heavy ? 0.42 : 0.28);
+    spawnBurst(hx, clamp(t[1], 0.8, 1.7), hz, 26, 4.6, 3.2, 1.5, 0.5, 0.020, -9);
+    puff(player.x, player.z, 9, 0.4, 1.1);
+    combatLight = 0.7; combatLightPos[0] = hx; combatLightPos[1] = 1.4; combatLightPos[2] = hz; combatLightCol[0] = 1; combatLightCol[1] = 0.62; combatLightCol[2] = 0.32;
 
     if (player.hp <= 0) {
       player.state = 'dead'; player.stateTimer = 0; player.blocking = false; lockedOn = false;
@@ -661,6 +753,17 @@
       setTimeout(() => { if (player.state === 'dead') openScreen('dead'); }, 1150);
     } else if (atk.heavy) {
       player.state = 'stagger'; player.stateTimer = 0.42; player.blocking = false;
+    }
+  }
+
+  function stepParticles(dt) {
+    for (let i = 0; i < MAX_P; i++) {
+      if (!pActive[i]) continue;
+      pLife[i] -= dt;
+      if (pLife[i] <= 0) { pActive[i] = 0; continue; }
+      pvy[i] += pGrav[i] * dt;
+      px[i] += pvx[i] * dt; py[i] += pvy[i] * dt; pz[i] += pvz[i] * dt;
+      if (py[i] < 0.05) { py[i] = 0.05; pvy[i] *= -0.25; pvx[i] *= 0.6; pvz[i] *= 0.6; }
     }
   }
 
@@ -680,6 +783,7 @@
 
     if (hitstop > 0) {
       hitstop = Math.max(0, hitstop - dt);
+      stepParticles(dt * 0.6);
       shakeMag = Math.max(0, shakeMag - dt * 0.4);
       return;
     }
@@ -690,11 +794,11 @@
     player.hitFlash = Math.max(0, player.hitFlash - dt * 5.2);
     if (enemy) enemy.hitFlash = Math.max(0, enemy.hitFlash - dt * 5.2);
     if (trailAlpha > 0) {
-      trailAlpha = Math.max(0, trailAlpha - dt * 4.2);
+      trailAlpha = Math.max(0, trailAlpha - dt * 7.5);
       if (trailAlpha <= 0) trailCount = 0;
     }
     if (eTrailAlpha > 0) {
-      eTrailAlpha = Math.max(0, eTrailAlpha - dt * 4.0);
+      eTrailAlpha = Math.max(0, eTrailAlpha - dt * 7.5);
       if (eTrailAlpha <= 0) eTrailCount = 0;
     }
     if (ringLife > 0) {
@@ -729,7 +833,7 @@
         spawnParticle(
           t.x + fxRng.range(-0.18, 0.18), t.y - 0.04, t.z + fxRng.range(-0.18, 0.18),
           fxRng.range(-0.45, 0.45), fxRng.range(1.6, 3.0), fxRng.range(-0.45, 0.45),
-          1.6, 0.72, 0.16, fxRng.range(0.40, 0.88), fxRng.range(0.022, 0.036), 0.12, 0.92
+          t.col[0] * 3, t.col[1] * 1.6, t.col[2] * 1.6, fxRng.range(0.40, 0.88), fxRng.range(0.014, 0.026), 0.12, 0.92
         );
       }
     }
@@ -789,14 +893,7 @@
       }
     }
 
-    for (let i = 0; i < MAX_P; i++) {
-      if (!pActive[i]) continue;
-      pLife[i] -= dt;
-      if (pLife[i] <= 0) { pActive[i] = 0; continue; }
-      pvy[i] += pGrav[i] * dt;
-      px[i] += pvx[i] * dt; py[i] += pvy[i] * dt; pz[i] += pvz[i] * dt;
-      if (py[i] < 0.05) { py[i] = 0.05; pvy[i] *= -0.25; pvx[i] *= 0.6; pvz[i] *= 0.6; }
-    }
+    stepParticles(dt);
 
     // Editorial Asymmetric Title Composition (hero framed comfortably in left third with generous sword-hilt margin, lit gothic gate center, menu panel right!)
     if (screen !== 'play') {
@@ -833,7 +930,7 @@
       const dx = enemy.x - player.x, dz = enemy.z - player.z;
       const targetYaw = Math.atan2(-dx, -dz);
       camYaw = lerpAngle(camYaw, targetYaw, clamp(dt * 7.5, 0, 1));
-      camPitch = lerp(camPitch, 0.34, clamp(dt * 5.0, 0, 1));
+      camPitch = lerp(camPitch, 0.24, clamp(dt * 5.0, 0, 1));
     }
 
     if (player.state === 'dead') {
@@ -867,16 +964,22 @@
         const actStart = player.atkHeavy ? 0.34 : 0.26;
         const actEnd = player.atkHeavy ? 0.70 : 0.64;
         if (t >= actStart && t <= actEnd) {
-          drawCharacter(nullRenderer, player, true, time, 0, heroMeshes);
-          trailCount = pushTrailSampleTo(
-            tBx, tBy, tBz, tTx, tTy, tTz, trailCount,
-            player.wepBaseWorld[0], player.wepBaseWorld[1], player.wepBaseWorld[2],
-            player.wepTipWorld[0], player.wepTipWorld[1], player.wepTipWorld[2]
-          );
+          // Three samples per step: the arc stays round however fast the blade moves
+          for (let j = 2; j >= 0; j--) {
+            const q = dt * j / 3, ox = player.x, oz = player.z;
+            player.stateTimer += q; player.x -= player.vx * q; player.z -= player.vz * q;
+            animateCharacter(player, true, time, 0);
+            player.stateTimer -= q; player.x = ox; player.z = oz;
+            trailCount = pushTrailSampleTo(
+              tBx, tBy, tBz, tTx, tTy, tTz, trailCount,
+              player.wepBaseWorld[0], player.wepBaseWorld[1], player.wepBaseWorld[2],
+              player.wepTipWorld[0], player.wepTipWorld[1], player.wepTipWorld[2]
+            );
+          }
           trailAlpha = 1.0;
           trailHeavy = player.atkHeavy || player.comboStep === 2;
 
-          if (!player.atkHitDone && enemy && enemy.state !== 'dead') {
+          if (!player.atkHitDone && enemy && enemy.state !== 'dead' && (player.rig.hit || touches(player, enemy))) {
             const dx = enemy.x - player.x, dz = enemy.z - player.z;
             const dist = Math.hypot(dx, dz);
             const reach = (w.range || 2.50) + (player.atkHeavy ? 0.35 : 0) + enemy.radius;
@@ -934,9 +1037,7 @@
 
     const pSpd = Math.hypot(player.vx, player.vz);
     if (player.state === 'idle' && pSpd > 0.45) {
-      player.walkPhase += pSpd * dt * 2.25;
-      player.stepAccum += pSpd * dt;
-      if (player.stepAccum > 1.85) { player.stepAccum = 0; audio.footstep(false); }
+      if (player.rig && player.rig.landed) { player.rig.landed = 0; audio.footstep(false); }
     }
 
     if (room.doorUnlocked && room.doorOpen > 0.72 && player.z < -room.halfD - 0.75 && transition === 0) {
@@ -995,9 +1096,9 @@
         if (fxRng.next() < 0.55) {
           spawnParticle(
             enemy.wepTipWorld[0], enemy.wepTipWorld[1], enemy.wepTipWorld[2],
-            fxRng.range(-0.6, 0.6), fxRng.range(0.3, 1.0), fxRng.range(-0.6, 0.6),
+            fxRng.range(-1.2, 1.2), fxRng.range(0.6, 1.9), fxRng.range(-1.2, 1.2),
             enemy.glowCol[0] * 1.4, enemy.glowCol[1] * 1.4, enemy.glowCol[2] * 1.4,
-            0.18, 0.048, 0, 0.88
+            0.22, 0.016, -3, 0.88
           );
         }
         if (enemy.stateTimer <= 0) {
@@ -1005,24 +1106,24 @@
           enemy.atkHitDone = false; audio.swordSwing(enemy.atk.heavy);
         }
       } else if (enemy.state === 'active') {
-        enemy.stateTimer -= dt * spdMul;
+        // Steel meeting steel: the blade drags for an instant while the hero is thrown back
+        if (enemy.hold > 0) enemy.hold -= dt;
+        enemy.stateTimer -= dt * spdMul * (enemy.hold > 0 ? 0.12 : 1);
         const t = clamp(1 - enemy.stateTimer / enemy.atk.act, 0, 1);
         enemy.vx = lerp(enemy.vx, Math.sin(enemy.yaw) * enemy.atk.lunge, dt * 14);
         enemy.vz = lerp(enemy.vz, Math.cos(enemy.yaw) * enemy.atk.lunge, dt * 14);
         if (enemy.atk.name === 'leap') enemy.jumpY = Math.sin(t * PI) * 0.95;
-        drawCharacter(nullRenderer, enemy, false, time, 0, heroMeshes);
-        const eTipK = enemy.archetype.weapon === 'twinblades' ? 0.78 : 0.94;
-        const etx = lerp(enemy.wepBaseWorld[0], enemy.wepTipWorld[0], eTipK);
-        const ety = lerp(enemy.wepBaseWorld[1], enemy.wepTipWorld[1], eTipK);
-        const etz = lerp(enemy.wepBaseWorld[2], enemy.wepTipWorld[2], eTipK);
-        eTrailCount = pushTrailSampleTo(
-          eTBx, eTBy, eTBz, eTTx, eTTy, eTTz, eTrailCount,
-          enemy.wepBaseWorld[0], enemy.wepBaseWorld[1], enemy.wepBaseWorld[2],
-          etx, ety, etz
-        );
+        for (let j = 2; j >= 0; j--) {
+          enemy.stateTimer += dt * j / 3; animateCharacter(enemy, false, time, 0); enemy.stateTimer -= dt * j / 3;
+          const B = enemy.wepBaseWorld, T = enemy.wepTipWorld, k = enemy.archetype.weapon === 'twinblades' ? 0.78 : 0.94;
+          eTrailCount = pushTrailSampleTo(
+            eTBx, eTBy, eTBz, eTTx, eTTy, eTTz, eTrailCount,
+            B[0], B[1], B[2], lerp(B[0], T[0], k), lerp(B[1], T[1], k), lerp(B[2], T[2], k)
+          );
+        }
         eTrailAlpha = 1.0; eTrailHeavy = !!enemy.atk.heavy;
-        if (!enemy.atkHitDone && t >= 0.30 && player.state !== 'dead') {
-          enemy.atkHitDone = true;
+        if (!enemy.atkHitDone && player.state !== 'dead' && (enemy.rig.hit || touches(enemy, player))) {
+          enemy.atkHitDone = true; enemy.hold = 0.13;
           resolveEnemyStrike(enemy.atk);
           if (enemy.atk.shockwave) {
             const sx = enemy.atk.name === 'quake' ? enemy.x : enemy.wepTipWorld[0];
@@ -1081,8 +1182,8 @@
 
       enemy.x += enemy.vx * dt; enemy.z += enemy.vz * dt;
       room.resolveCollision(enemy, enemy.radius);
-      const eSpd = Math.hypot(enemy.vx, enemy.vz);
-      if (eSpd > 0.35) enemy.walkPhase += eSpd * dt * 2.0;
+      // Giants are felt through the floor
+      if (enemy.rig && enemy.rig.landed && enemy.sy > 1.4) { enemy.rig.landed = 0; shakeMag = Math.max(shakeMag, 0.045); audio.footstep(true); }
 
       const ox = player.x - enemy.x, oz = player.z - enemy.z;
       const minSep = (player.radius + enemy.radius) * 1.18;
@@ -1103,10 +1204,10 @@
 
     // Over-the-right-shoulder Souls camera (cleanly separates Warrior & Enemy silhouettes with breathing room above HUD!)
     const camDist = lockedOn ? 5.65 : 5.0;
-    const rightOff = lockedOn ? 1.32 : 0.35;
+    const rightOff = lockedOn ? 1.62 : 0.60;
     const cRightX = Math.cos(camYaw), cRightZ = -Math.sin(camYaw);
     const desiredX = player.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist + cRightX * rightOff;
-    const desiredY = 2.08 + Math.sin(camPitch) * camDist;
+    const desiredY = 1.98 + Math.sin(camPitch) * camDist;
     const desiredZ = player.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist + cRightZ * rightOff;
 
     camArr[0] = desiredX; camArr[1] = desiredY; camArr[2] = desiredZ;
@@ -1119,9 +1220,11 @@
     let targetLY = 1.56;
     let targetLZ = player.z - Math.cos(camYaw) * 1.6;
     if (lockedOn && enemy && enemy.state !== 'dead') {
-      targetLX = lerp(player.x, enemy.x, 0.56);
+      // A far target pulls the view less, so the hero never slides under the interface
+      const k = Math.min(0.56, 2.3 / (Math.hypot(enemy.x - player.x, enemy.z - player.z) + 0.1));
+      targetLX = lerp(player.x, enemy.x, k);
       targetLY = lerp(1.36, 1.38 * enemy.sy, 0.50);
-      targetLZ = lerp(player.z, enemy.z, 0.56);
+      targetLZ = lerp(player.z, enemy.z, k);
     }
     camLookX = lerp(camLookX, targetLX, clamp(dt * 12, 0, 1));
     camLookY = lerp(camLookY, targetLY, clamp(dt * 12, 0, 1));
@@ -1143,8 +1246,8 @@
     } else if (pose === 4) {
       const ex = enemy ? enemy.x : 0, ez = enemy ? enemy.z : -3;
       const esy = enemy ? enemy.sy : 1.0;
-      envObj.camX = ex - 1.55; envObj.camY = 1.58 * Math.min(esy, 1.25); envObj.camZ = ez + 2.75;
-      envObj.lookX = ex; envObj.lookY = 1.18 * Math.min(esy, 1.25); envObj.lookZ = ez;
+      envObj.camX = ex + 1.75 * esy; envObj.camY = 1.50 * esy; envObj.camZ = ez + 2.95 * esy;
+      envObj.lookX = ex - 0.1; envObj.lookY = 1.08 * esy; envObj.lookZ = ez;
     } else if (pose === 5) {
       envObj.camX = 0.65; envObj.camY = 2.30; envObj.camZ = -room.halfD + 6.4;
       envObj.lookX = 0.0; envObj.lookY = 1.95; envObj.lookZ = -room.halfD - 1.5;
@@ -1169,17 +1272,17 @@
       const tP = i > 0 ? arrTx[i - 1] : tx0, tPy = i > 0 ? arrTy[i - 1] : ty0, tPz = i > 0 ? arrTz[i - 1] : tz0;
       const tN = i + 2 < n ? arrTx[i + 2] : tx1, tNy = i + 2 < n ? arrTy[i + 2] : ty1, tNz = i + 2 < n ? arrTz[i + 2] : tz1;
 
-      for (let sub = 0; sub < 4; sub++) {
-        const s0 = sub * 0.25, s1 = (sub + 1) * 0.25;
+      for (let sub = 0; sub < 2; sub++) {
+        const s0 = sub * 0.5, s1 = s0 + 0.5;
         const f0 = (i + s0) / (n - 1), f1 = (i + s1) / (n - 1);
-        const al0 = Math.pow(f0, 1.55) * (1.0 - Math.pow(f0, 7.0) * 0.55) * alpha * 0.86;
-        const al1 = Math.pow(f1, 1.55) * (1.0 - Math.pow(f1, 7.0) * 0.55) * alpha * 0.86;
-        const w0 = 0.18 + 0.52 * Math.pow(1.0 - f0, 1.5);
-        const w1 = 0.18 + 0.52 * Math.pow(1.0 - f1, 1.5);
+        const al0 = f0 * f0 * alpha * 0.20;
+        const al1 = f1 * f1 * alpha * 0.20;
+        const w0 = 0.60 + 0.34 * (1 - f0);
+        const w1 = 0.60 + 0.34 * (1 - f1);
         const ax0 = lerp(rawBx0, rawBx1, s0), ay0 = lerp(rawBy0, rawBy1, s0), az0 = lerp(rawBz0, rawBz1, s0);
         const ax1 = lerp(rawBx0, rawBx1, s1), ay1 = lerp(rawBy0, rawBy1, s1), az1 = lerp(rawBz0, rawBz1, s1);
-        const c0x = tx0 + (tx1 - tP) * 0.12, c0y = ty0 + (ty1 - tPy) * 0.12, c0z = tz0 + (tz1 - tPz) * 0.12;
-        const c1x = tx1 - (tN - tx0) * 0.12, c1y = ty1 - (tNy - ty0) * 0.12, c1z = tz1 - (tNz - tz0) * 0.12;
+        const c0x = tx0 + (tx1 - tP) / 6, c0y = ty0 + (ty1 - tPy) / 6, c0z = tz0 + (tz1 - tPz) / 6;
+        const c1x = tx1 - (tN - tx0) / 6, c1y = ty1 - (tNy - ty0) / 6, c1z = tz1 - (tNz - tz0) / 6;
         const u0 = 1 - s0, u1 = 1 - s1;
         const px0 = u0*u0*u0*tx0 + 3*u0*u0*s0*c0x + 3*u0*s0*s0*c1x + s0*s0*s0*tx1;
         const py0 = u0*u0*u0*ty0 + 3*u0*u0*s0*c0y + 3*u0*s0*s0*c1y + s0*s0*s0*ty1;
@@ -1196,7 +1299,7 @@
 
   function submitSlashRibbon() {
     submitRibbon(
-      tBx, tBy, tBz, tTx, tTy, tTz, trailCount, trailAlpha, player, player.state === 'attack',
+      tBx, tBy, tBz, tTx, tTy, tTz, trailCount, trailAlpha, player, false,
       trailHeavy ? 1.72 : 1.15, trailHeavy ? 1.04 : 1.22, trailHeavy ? 0.36 : 1.48
     );
     if (enemy && eTrailCount >= 2 && eTrailAlpha > 0.02) {
@@ -1223,14 +1326,39 @@
     }
   }
 
+  let freeCam = null;
+  // Advances both rigs by the simulated time since the last call; hitstop and frozen showcases hold every joint
+  function animateAll() {
+    const d = hitstop > 0 || fixedPose === 8 ? 0 : Math.min(0.05, Math.max(0, time - lastAnimTime));
+    lastAnimTime = time;
+    const foe = enemy && enemy.state !== 'dead' && screen !== 'title';
+    if (screen === 'title') {
+      // Heroic title staging in the left third of the frame
+      const x = player.x, z = player.z, y = player.yaw;
+      player.x = -1.18; player.z = 3.25; player.yaw = 0.44; player.lookOn = false;
+      animateCharacter(player, true, time, d);
+      player.x = x; player.z = z; player.yaw = y;
+      return;
+    }
+    player.guarded = lockedOn;
+    player.lookOn = foe && Math.hypot(enemy.x - player.x, enemy.z - player.z) < 9;
+    if (foe) { player.lookX = enemy.x; player.lookZ = enemy.z; }
+    animateCharacter(player, true, time, d);
+    if (enemy && enemy.deadTimer < 2.6) {
+      enemy.lookOn = foe && player.state !== 'dead'; enemy.lookX = player.x; enemy.lookZ = player.z;
+      animateCharacter(enemy, false, time, d);
+    }
+  }
+
   function renderScene() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.resize(window.innerWidth, window.innerHeight, dpr);
+    if (screen === 'cards' && artN < 3) drawArt(artN++);
     renderer.beginFrame();
 
     renderer.submitMesh(room.staticMesh, matStatic, 0, 1, 1, 1, true);
-    // Ceiling does not shadow-occlude moonlight so no stark rectangular light patch projects onto the red carpet!
-    renderer.submitMesh(room.ceilingMesh, matStatic, 0, 1, 1, 1, false);
+    // The vault blocks the moon: light only enters through the oculus, as a real pool with a soft penumbra
+    renderer.submitMesh(room.ceilingMesh, matStatic, 0, 1, 1, 1, true);
 
     m4Identity(matDoor);
     m4Translate(matDoor, matDoor, 0, room.doorOpen * (room.doorH + 0.14), -room.halfD + 0.04);
@@ -1244,32 +1372,19 @@
       renderer.submitMesh(room.sealMesh, matSeal, 0, room.sealAlpha, room.sealAlpha, room.sealAlpha, false);
     }
 
-    const pa = renderer.propArr;
-    const nP = Math.min(12, room.colliders.length);
-    for (let i = 0; i < nP; i++) {
-      const c = room.colliders[i];
-      const o = i * 4;
-      pa[o] = c.x; pa[o + 1] = 0; pa[o + 2] = c.z; pa[o + 3] = c.r;
-    }
-    envObj.numProps = nP;
-
-    const rDt = Math.min(0.05, Math.max(0, time - lastAnimTime));
-    lastAnimTime = time;
+    animateAll();
     const aa = renderer.actorsArr;
     if (screen === 'title') {
       // Heroic Title Staging: Warrior comfortably framed in left third with clear breathing margin around right gauntlet & sword hilt!
-      const sx0 = player.x, sz0 = player.z, sy0 = player.yaw;
-      player.x = -1.18; player.z = 3.25; player.yaw = 0.44;
-      drawCharacter(renderer, player, true, time, rDt, heroMeshes);
-      aa[0] = player.x; aa[1] = 0; aa[2] = player.z; aa[3] = player.radius * 1.15;
+      drawCharacter(renderer, player, true, heroMeshes);
+      aa[0] = -1.18; aa[1] = 1.9; aa[2] = 3.25; aa[3] = player.radius * 1.15;
       aa[7] = 0;
-      player.x = sx0; player.z = sz0; player.yaw = sy0;
     } else {
-      if (fixedPose !== 4) drawCharacter(renderer, player, true, time, rDt, heroMeshes);
-      if (fixedPose !== 2 && enemy && enemy.deadTimer < 2.6) drawCharacter(renderer, enemy, false, time, rDt, heroMeshes);
-      aa[0] = fixedPose === 4 ? 999 : player.x; aa[1] = 0; aa[2] = player.z; aa[3] = player.radius * 1.22;
+      if (fixedPose !== 4) drawCharacter(renderer, player, true, heroMeshes);
+      if (fixedPose !== 2 && enemy && enemy.deadTimer < 2.6) drawCharacter(renderer, enemy, false, heroMeshes);
+      aa[0] = fixedPose === 4 ? 999 : player.x; aa[1] = player.state === 'roll' || player.state === 'dead' ? 0.8 : 1.9; aa[2] = player.z; aa[3] = player.radius * 1.22;
       if (fixedPose !== 2 && enemy && enemy.deadTimer < 2.2) {
-        aa[4] = enemy.x; aa[5] = 0; aa[6] = enemy.z; aa[7] = enemy.radius * 1.55;
+        aa[4] = enemy.x; aa[5] = enemy.state === 'dead' ? 0.5 : 1.95 * enemy.sy; aa[6] = enemy.z; aa[7] = enemy.radius * 1.55;
       } else { aa[7] = 0; }
     }
 
@@ -1289,14 +1404,15 @@
         renderer.submitMesh(heroMeshes.arrow, matProjW, 0, c[0], c[1], c[2], false);
         renderer.pushStreak(pjX[i], pjY[i], pjZ[i], pjVx[i], pjVy[i], pjVz[i], 0.032, 0.48, c[0] * 1.3, c[1] * 1.3, c[2] * 1.3, 0.85);
       } else {
-        renderer.pushSprite(pjX[i], pjY[i], pjZ[i], pw && pw.elem === 'fire' ? 0.34 : 0.26, c[0] * 1.6, c[1] * 1.6, c[2] * 1.6, 0.95);
-        renderer.pushSprite(pjX[i], pjY[i], pjZ[i], 0.14, 1.4, 1.4, 1.4, 0.92);
+        renderer.pushSprite(pjX[i], pjY[i], pjZ[i], 0.34, c[0] * 0.5, c[1] * 0.5, c[2] * 0.5, 0.95);
+        renderer.pushStreak(pjX[i], pjY[i], pjZ[i], pjVx[i], pjVy[i], pjVz[i], 0.075, 0.85, c[0] * 2.4, c[1] * 2.4, c[2] * 2.4, 0.9);
+        renderer.pushSprite(pjX[i], pjY[i], pjZ[i], 0.065, 1 + c[0] * 3, 1 + c[1] * 3, 1 + c[2] * 3, 0.9);
       }
     }
 
     const lp = renderer.lightPosArr, lc = renderer.lightColArr;
     let nL = 0;
-    for (let i = 0; i < room.torches.length && nL < 6; i++) {
+    for (let i = 0; i < room.torches.length && nL < 8; i++) {
       const t = room.torches[i];
       // Multi-harmonic organic firelight flicker (intensity + subtle micro-position shimmer, zero allocations)
       const ph = time + i * 1.93;
@@ -1307,14 +1423,16 @@
       const jit = t.isBrazier ? 0.045 : 0.025;
       const o = nL * 4;
       lp[o] = t.x + Math.sin(ph * 11.3) * jit;
-      lp[o + 1] = t.y + Math.cos(ph * 14.9 + 0.7) * jit * 0.85;
+      lp[o + 1] = t.ly + Math.cos(ph * 14.9 + 0.7) * jit * 0.85;
       lp[o + 2] = t.z + Math.cos(ph * 9.7 + 1.9) * jit;
       lp[o + 3] = t.radius;
       lc[o] = t.col[0]; lc[o + 1] = t.col[1]; lc[o + 2] = t.col[2]; lc[o + 3] = t.intensity * flick;
       nL++;
     }
 
-    // Light #7: North Exit Gate Beacon (strictly crimson glow when locked, ethereal silver-blue mist only once unlocked!)
+    envObj.numShadow = nL;
+
+    // North Exit Gate Beacon (strictly crimson glow when locked, ethereal silver-blue mist only once unlocked!)
     {
       const o = nL * 4;
       lp[o] = 0; lp[o + 1] = 2.15; lp[o + 2] = -room.halfD + (room.doorUnlocked ? -2.2 : 0.65);
@@ -1354,7 +1472,7 @@
     } else if (combatLight > 0.02) {
       const o = nL * 4;
       lp[o] = combatLightPos[0]; lp[o + 1] = combatLightPos[1]; lp[o + 2] = combatLightPos[2]; lp[o + 3] = 9.0;
-      lc[o] = combatLightCol[0]; lc[o + 1] = combatLightCol[1]; lc[o + 2] = combatLightCol[2]; lc[o + 3] = combatLight * 4.8;
+      lc[o] = combatLightCol[0]; lc[o + 1] = combatLightCol[1]; lc[o + 2] = combatLightCol[2]; lc[o + 3] = combatLight * 1.7;
       nL++;
     } else if (enemy && enemy.state === 'windup') {
       const o = nL * 4;
@@ -1368,23 +1486,41 @@
       nL++;
     }
 
+    // The fire that dominates the fighters casts their detailed shadow; the frustum hugs both of them
+    const f = envObj.focus;
+    const near = enemy && fixedPose !== 2 && screen !== 'title' && enemy.deadTimer < 2.6 && Math.hypot(enemy.x - player.x, enemy.z - player.z) < 7 ? 0.5 : 0;
+    if (fixedPose === 4) { f[0] = enemy.x; f[2] = enemy.z; } else {
+      const hx = aa[0], hz = aa[2];
+      f[0] = near ? lerp(hx, enemy.x, near) : hx; f[2] = near ? lerp(hz, enemy.z, near) : hz;
+    }
+    f[1] = 1.15; f[3] = near ? 1.75 + Math.hypot(enemy.x - player.x, enemy.z - player.z) * 0.5 : 1.75;
+    let best = 0;
+    envObj.key = -1;
+    for (let i = 0; i < nL; i++) {
+      const o = i * 4, dx = lp[o] - f[0], dy = lp[o + 1] - 1.2, dz = lp[o + 2] - f[2], d2 = dx * dx + dy * dy + dz * dz;
+      const e = lc[o + 3] * (i === envObj.key ? 1.15 : 1) / (1 + 0.25 * d2);
+      if (d2 > 2.4 && lc[o + 3] > 4 && e > best) { best = e; envObj.key = i; }
+    }
+
     const shX = shakeMag > 0.001 ? Math.sin(time * 62) * shakeMag : 0;
     const shY = shakeMag > 0.001 ? Math.cos(time * 53) * shakeMag * 0.7 : 0;
     envObj.camX = camCurX + shX; envObj.camY = camCurY + shY; envObj.camZ = camCurZ;
     envObj.lookX = camLookX; envObj.lookY = camLookY; envObj.lookZ = camLookZ;
     if (fixedPose >= 1 && fixedPose <= 6) applyFixedPose(fixedPose);
+    if (freeCam) { envObj.camX = freeCam[0]; envObj.camY = freeCam[1]; envObj.camZ = freeCam[2]; envObj.lookX = freeCam[3]; envObj.lookY = freeCam[4]; envObj.lookZ = freeCam[5]; }
 
     const b = room.biome;
     envObj.time = time;
-    envObj.sunCol[0] = b.sun[0]; envObj.sunCol[1] = b.sun[1]; envObj.sunCol[2] = b.sun[2];
-    envObj.skyCol[0] = b.sky[0]; envObj.skyCol[1] = b.sky[1]; envObj.skyCol[2] = b.sky[2];
+    for (let i = 0; i < 3; i++) { envObj.sunCol[i] = b.sun[i] * SUN_K; envObj.stone[i] = b.stone[i]; }
+    const gs = (b.sky[0] + b.sky[1] + b.sky[2]) / 3, gm = (b.sun[0] + b.sun[1] + b.sun[2]) / 3 * SUN_K;
+    for (let i = 0; i < 3; i++) { envObj.skyCol[i] = lerp(gs, b.sky[i], 0.6); envObj.sunCol[i] = lerp(gm, envObj.sunCol[i], 0.62); }
     envObj.groundCol[0] = b.ground[0]; envObj.groundCol[1] = b.ground[1]; envObj.groundCol[2] = b.ground[2];
     envObj.fogCol[0] = b.fog[0]; envObj.fogCol[1] = b.fog[1]; envObj.fogCol[2] = b.fog[2];
     envObj.fogDens = b.fogDens;
-    envObj.roomHalfW = room.halfW; envObj.roomHalfD = room.halfD;
+    envObj.room[0] = room.halfW; envObj.room[1] = room.ceilH; envObj.room[2] = room.halfD;
     envObj.wetness = b.wetness; envObj.doorOpen = room.doorOpen;
     envObj.numLights = nL; envObj.damagePulse = damagePulse; envObj.fade = fadeVal;
-    envObj.exposure = screen === 'title' ? 1.38 : 1.24;
+    envObj.exposure = EXPO * Math.pow(0.125 / (b.stone[0] * 0.3 + b.stone[1] * 0.6 + b.stone[2] * 0.1 + 0.055), 0.5);
 
     const f0 = envObj.lookX - envObj.camX, f1 = envObj.lookY - envObj.camY, f2 = envObj.lookZ - envObj.camZ;
     const fl = Math.hypot(f0, f1, f2) || 1;
@@ -1395,35 +1531,6 @@
     const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
     renderer.setCameraBasis(rx, 0, rz, ux, uy, uz, envObj.camX, envObj.camY, envObj.camZ);
 
-    // Volumetric moonlight shaft & atmospheric fog puffs (skipped on Super Baixo)
-    if (!renderer.isLowGfx()) {
-      for (let i = 0; i < room.lightShafts.length; i++) {
-        const s = room.lightShafts[i];
-        const offX = -(envObj.sunDir[0] / envObj.sunDir[1]) * s.h;
-        const offZ = -(envObj.sunDir[2] / envObj.sunDir[1]) * s.h;
-        const segs = 12;
-        for (let k = 0; k < segs; k++) {
-          const a0 = (k / segs) * TAU, a1 = ((k + 1) / segs) * TAU;
-          const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-          renderer.pushQuadFx(
-            s.x + offX + c0 * s.rBot, s.y + 0.05, s.z + offZ + s0 * s.rBot,
-            s.x + offX + c1 * s.rBot, s.y + 0.05, s.z + offZ + s1 * s.rBot,
-            s.x + c1 * s.rTop, s.y + s.h, s.z + s1 * s.rTop,
-            s.x + c0 * s.rTop, s.y + s.h, s.z + s0 * s.rTop,
-            s.col[0], s.col[1], s.col[2], 0.004, 0.020, -2
-          );
-        }
-      }
-      if (room.doorOpen > 0.15) {
-        const a = room.doorOpen * 0.095;
-        renderer.pushQuadFx(
-          -1.60, 0.06, -room.halfD + 2.4,  1.60, 0.06, -room.halfD + 2.4,
-           1.20, 3.1,  -room.halfD - 1.2, -1.20, 3.1,  -room.halfD - 1.2,
-          0.34, 0.48, 0.62, 0.0, a, -2
-        );
-      }
-    }
-
     submitSlashRibbon();
 
     // Low-lying atmospheric mist puffs spilling smoothly down the stone steps out of the Dark Souls Fog Gate
@@ -1432,8 +1539,8 @@
         const ph = (time * 0.16 + m * 0.19) % 1.0;
         const mx = Math.sin(m * 2.7 + time * 0.32) * 0.88;
         const my = (m < 8 ? 0.32 + (m % 3) * 0.18 : 0.95 + (m % 3) * 0.52) + Math.sin(time + m) * 0.08;
-        const mz = -room.halfD - 4.8 + ph * 4.2;
-        const fa = Math.sin(ph * PI) * 0.125 * room.doorOpen;
+        const mz = -room.halfD - 1.35 + ph * 1.9;
+        const fa = Math.sin(ph * PI) * 0.070 * room.doorOpen;
         renderer.pushSprite(mx, my, mz, 1.25 + (m % 2) * 0.45, 0.24, 0.36, 0.48, fa);
       }
     }
@@ -1472,8 +1579,8 @@
       const frac = pLife[i] / pMaxLife[i];
       const spd = Math.hypot(pvx[i], pvy[i], pvz[i]);
       if (spd > 1.35 && pSize[i] < 0.075) {
-        const w = Math.max(0.014, pSize[i] * 0.45 * (0.5 + 0.5 * frac));
-        const len = clamp(spd * 0.055, 0.09, 0.42) * (0.4 + 0.6 * frac);
+        const w = Math.max(0.0045, pSize[i] * 0.36 * (0.5 + 0.5 * frac));
+        const len = clamp(spd * 0.045, 0.06, 0.34) * (0.4 + 0.6 * frac);
         renderer.pushStreak(px[i], py[i], pz[i], pvx[i], pvy[i], pvz[i], w, len, pr[i], pg[i], pb[i], frac * pAlpha[i]);
       } else {
         renderer.pushSprite(px[i], py[i], pz[i], pSize[i] * (0.4 + 0.6 * frac), pr[i], pg[i], pb[i], frac * pAlpha[i]);
@@ -1483,47 +1590,55 @@
     renderer.renderFrame(envObj);
   }
 
+  // HUD writes only what changed: no per-frame strings, no style recalculation while nothing moves
+  let hudFlask = -1, hudFlaskM = -1, hudPad = null;
+  function setBar(el, v) { const k = Math.round(v * 1000); if (el.bar !== k) { el.bar = k; el.style.transform = `scaleX(${k / 1000})`; } }
+  function setShow(el, v) { if (el.shw !== v) { el.shw = v; el.style.display = v; } }
+  function setText(el, v) { if (el.txt !== v) { el.txt = v; el.textContent = v; } }
+
   function updateHud() {
     // Hide HUD on menus AND on pure close-up model inspection poses (2 & 4)
     const showHud = screen === 'play' && fixedPose !== 2 && fixedPose !== 4;
-    ui.hud.style.display = showHud ? 'block' : 'none';
-    if (!showHud) { ui.reticle.style.display = 'none'; return; }
+    setShow(ui.hud, showHud ? 'block' : 'none');
+    if (!showHud) { setShow(ui.reticle, 'none'); return; }
 
-    ui.hpFill.style.width = (player.hp / player.maxHp * 100).toFixed(1) + '%';
-    ui.hpTrail.style.width = (player.displayHp / player.maxHp * 100).toFixed(1) + '%';
-    ui.spFill.style.width = (player.sp / player.maxSp * 100).toFixed(1) + '%';
-    ui.spTrail.style.width = (player.displaySp / player.maxSp * 100).toFixed(1) + '%';
-    ui.flaskCount.textContent = `${player.flasks}/${player.maxFlasks}`;
+    setBar(ui.hpFill, player.hp / player.maxHp);
+    setBar(ui.hpTrail, player.displayHp / player.maxHp);
+    setBar(ui.spFill, player.sp / player.maxSp);
+    setBar(ui.spTrail, player.displaySp / player.maxSp);
+    if (player.flasks !== hudFlask || player.maxFlasks !== hudFlaskM) ui.flaskCount.textContent = `${hudFlask = player.flasks}/${hudFlaskM = player.maxFlasks}`;
 
     if (enemy && enemy.state !== 'dead' && enemy.hp > 0) {
-      ui.enemyHud.style.display = 'block';
-      ui.enemyHud.style.opacity = '1';
-      ui.enemyHp.style.width = (enemy.hp / enemy.maxHp * 100).toFixed(1) + '%';
-      ui.enemyTrail.style.width = (enemy.displayHp / enemy.maxHp * 100).toFixed(1) + '%';
-      ui.enemyPosture.style.width = (enemy.posture / enemy.maxPosture * 100).toFixed(1) + '%';
+      setShow(ui.enemyHud, 'block');
+      setBar(ui.enemyHp, enemy.hp / enemy.maxHp);
+      setBar(ui.enemyTrail, enemy.displayHp / enemy.maxHp);
+      setBar(ui.enemyPosture, enemy.posture / enemy.maxPosture);
     } else {
-      ui.enemyHud.style.display = 'none';
-      ui.enemyHp.style.width = '0%';
-      ui.enemyTrail.style.width = '0%';
+      setShow(ui.enemyHud, 'none');
+      setBar(ui.enemyHp, 0);
+      setBar(ui.enemyTrail, 0);
     }
 
     if (lockedOn && enemy && enemy.state !== 'dead') {
-      const ok = projectPoint(projOut, renderer.matVP, enemy.x, 1.28 * enemy.sy, enemy.z);
+      const ok = projectPoint(projOut, renderer.matVP, enemy.tm[12] + enemy.tm[4] * 0.36, enemy.tm[13] + enemy.tm[5] * 0.36, enemy.tm[14] + enemy.tm[6] * 0.36);
       if (ok && projOut[2] < 1.0 && Math.abs(projOut[0]) <= 1.05 && Math.abs(projOut[1]) <= 1.05) {
         const sx = (projOut[0] * 0.5 + 0.5) * window.innerWidth;
         const sy = (1 - (projOut[1] * 0.5 + 0.5)) * window.innerHeight;
-        ui.reticle.style.display = 'block';
+        setShow(ui.reticle, 'block');
         ui.reticle.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-      } else ui.reticle.style.display = 'none';
-    } else ui.reticle.style.display = 'none';
+      } else setShow(ui.reticle, 'none');
+    } else setShow(ui.reticle, 'none');
 
+    // The key list steps aside after the first victory
+    ui.hints.style.opacity = kills ? 0 : '';
     if (input.state.mode === 'gp') {
-      ui.hints.textContent = 'RB Ataque · RT Pesado · LB Escudo · LT Parry · B Rolar · R3 Alvo · X Cura · Start Menu';
+      setText(ui.hints, 'RB Ataque · RT Pesado · LB Escudo · LT Parry · B Rolar · R3 Alvo · X Cura · Start Menu');
     } else {
-      ui.hints.textContent = 'WASD Mover · Esq/J Ataque · Q/K Pesado · Dir/L Escudo · Espaço Rolar · Tab/F Alvo · R Cura · Esc Menu';
+      setText(ui.hints, 'WASD Mover · Esq/J Ataque · Q/K Pesado · Dir/L Escudo · Espaço Rolar · Tab/F Alvo · R Cura · Esc Menu');
     }
-    ui.gpToast.style.display = input.state.gamepadConnected ? 'inline-block' : 'none';
-    ui.gpStatus.textContent = input.state.gamepadConnected ? `Conectado: ${input.state.gamepadName.slice(0, 34)}` : 'Nenhum controle detectado (conecte e aperte um botão)';
+    setShow(ui.gpToast, input.state.gamepadConnected ? 'inline-block' : 'none');
+    const pad = input.state.gamepadConnected ? input.state.gamepadName : '';
+    if (hudPad !== pad) { hudPad = pad; ui.gpStatus.textContent = hudPad ? `Conectado: ${hudPad.slice(0, 34)}` : 'Nenhum controle detectado (conecte e aperte um botão)'; }
   }
 
   function openScreen(next) {
@@ -1550,7 +1665,10 @@
   bindBtn('cls-warrior', () => applyPlayerClass('warrior', true));
   bindBtn('cls-mage', () => applyPlayerClass('mage', true));
   bindBtn('cls-archer', () => applyPlayerClass('archer', true));
-  for (let i = 0; i < 3; i++) bindBtn(`card-${i}`, () => chooseCard(i));
+  for (let i = 0; i < 3; i++) {
+    ui.cardBtns[i].addEventListener('click', () => pickCard(i));
+    ui.cardBtns[i].addEventListener('mouseenter', () => { if (cardPick < 0) focusCard(i); });
+  }
   bindBtn('btn-play', () => { openScreen('play'); input.requestLock(); });
   bindBtn('btn-new-seed', () => { runSeed = ((Date.now() ^ (Math.random() * 999999)) >>> 0) & 0xFFFFF; loadRoom(0, false); openScreen('play'); input.requestLock(); });
   bindBtn('btn-controls', () => openScreen('controls'));
@@ -1577,13 +1695,17 @@
   function handleMenuGamepad(inp) {
     if (screen === 'play') return;
     if (screen === 'cards') {
-      if (inp.pickCard >= 1 && inp.pickCard <= 3) { chooseCard(inp.pickCard - 1); return; }
+      if (cardPick >= 0) {
+        if (time - cardT > 0.36) { chooseCard(cardPick); cardPick = -1; input.requestLock(); }
+        return;
+      }
+      if (inp.pickCard) { pickCard(inp.pickCard - 1); return; }
       let cIdx = 0;
       for (let i = 0; i < 3; i++) if (ui.cardBtns[i].classList.contains('focus')) cIdx = i;
       if (inp.navRight) cIdx = (cIdx + 1) % 3;
       if (inp.navLeft) cIdx = (cIdx + 2) % 3;
-      for (let i = 0; i < 3; i++) ui.cardBtns[i].classList.toggle('focus', i === cIdx);
-      if (inp.navConfirm) chooseCard(cIdx);
+      focusCard(cIdx);
+      if (inp.navConfirm) pickCard(cIdx);
       return;
     }
     const panel = screen === 'title' ? ui.menuTitle :
@@ -1610,6 +1732,10 @@
       else if (screen === 'controls' || screen === 'options') openScreen(prevMenuScreen);
     }
   }
+
+  // One scale for the whole interface, so it reads the same at 720p and at 1440p
+  const fitUi = () => document.documentElement.style.setProperty('--z', Math.max(1, Math.min(window.innerHeight / 860, window.innerWidth / 1450)).toFixed(3));
+  window.addEventListener('resize', fitUi); fitUi();
 
   loadRoom(0, false);
   openScreen('title');
@@ -1657,8 +1783,10 @@
     while (accum >= FIXED_DT) {
       inp.lockToggle = qLock; inp.lightAtk = qLight; inp.heavyAtk = qHeavy;
       inp.roll = qRoll; inp.heal = qHeal; inp.parryPressed = qParry; inp.blockPressed = qBlock;
-      stepSim(FIXED_DT, inp);
-      if (hitstop <= 0) qLock = qLight = qHeavy = qRoll = qHeal = qParry = qBlock = false;
+      // A press made during hitstop stays latched until a step that really reads it, and is read only once
+      const held = hitstop > 0;
+      stepSim(FIXED_DT, inp); animateAll();
+      if (!held) qLock = qLight = qHeavy = qRoll = qHeal = qParry = qBlock = false;
       inp.lockToggle = inp.lightAtk = inp.heavyAtk = inp.roll = inp.heal = inp.parryPressed = inp.blockPressed = false;
       accum -= FIXED_DT;
     }
@@ -1741,15 +1869,16 @@
       lockedOn = true;
       startPlayerAttack(true);
       // Clear hitstop inside loop so 11-12 dense live blade-anchored trail points populate cleanly to peak mid-swing!
-      for (let k = 0; k < 25; k++) { hitstop = 0; stepSim(FIXED_DT, input.state); }
+      enemy.state = 'idle'; enemy.stateTimer = 9; ringLife = 0; eTrailCount = 0;
+      for (let k = 0; k < 22; k++) { hitstop = 0; stepSim(FIXED_DT, input.state); animateAll(); }
       // Visible stagger reaction + dense blazing golden-white 3D slash ribbon + molten impact sparks + frozen 3/4 lateral camera!
       enemy.hitFlash = 0.85; enemy.state = 'stagger'; enemy.stateTimer = 1.8;
       trailAlpha = 1.0; trailHeavy = true;
       for (let i = 0; i < MAX_P; i++) if (pActive[i] && pGrav[i] < -1.0) pActive[i] = 0;
-      drawCharacter(nullRenderer, player, true, time, 0, heroMeshes);
-      const ix = lerp(player.x, enemy.x, 0.72);
-      const iy = 1.28;
-      const iz = lerp(player.z, enemy.z, 0.72);
+      animateCharacter(player, true, time, 0); enemy.snapPose = true;
+      const bw = player.wepBaseWorld, tw = player.wepTipWorld, ix = lerp(bw[0], tw[0], 0.8);
+      const iy = lerp(bw[1], tw[1], 0.8);
+      const iz = lerp(bw[2], tw[2], 0.8);
       for (let i = 0; i < 38; i++) {
         const sp = fxRng.range(2.4, 4.8);
         const svx = fxRng.range(-0.55, 1.25) * sp;
@@ -1780,7 +1909,7 @@
       enemy.vineTimer = 0; enemy.slowTimer = 0; enemy.shockTimer = 0;
       enemy.freezeTimer = 2.5; enemy.hitFlash = 0; enemy.snapPose = true;
       lockedOn = true; startPlayerAttack(false);
-      for (let k = 0; k < 14; k++) stepSim(FIXED_DT, input.state);
+      for (let k = 0; k < 14; k++) { stepSim(FIXED_DT, input.state); animateAll(); }
       camCurX = 2.3; camCurY = 2.15; camCurZ = 3.9;
       camLookX = -0.15; camLookY = 1.25; camLookZ = 0.4;
       renderScene(); updateHud();
@@ -1799,7 +1928,7 @@
       enemy.vineTimer = 2.6; enemy.hitFlash = 0; enemy.snapPose = true;
       lockedOn = true; startPlayerAttack(false);
       // Advance to exact 98% peak bow draw (bowDrawing === true, just before arrow release at t=0.42)
-      for (let k = 0; k < 11; k++) stepSim(FIXED_DT, input.state);
+      for (let k = 0; k < 11; k++) { stepSim(FIXED_DT, input.state); animateAll(); }
       player.snapPose = true; enemy.snapPose = true;
       fixedPose = 7;
       // Pulled back cleanly so Draven's full giant war-mace + horned helm AND Archer's full boots/bow/arrow fit 1920x1080!
@@ -1810,7 +1939,7 @@
     defeatEnemyNow(openCardsFlag) {
       if (enemy && enemy.state !== 'dead') {
         enemy.hp = 0; killEnemy(!!openCardsFlag);
-        for (let k = 0; k < 120; k++) stepSim(FIXED_DT, input.state);
+        for (let k = 0; k < 120; k++) { stepSim(FIXED_DT, input.state); animateAll(); }
         renderScene(); updateHud();
       }
     },
@@ -1821,13 +1950,19 @@
     },
     advanceRoom() {
       loadRoom(roomIndex + 1, true); openScreen('play');
-      for (let k = 0; k < 15; k++) stepSim(FIXED_DT, input.state);
+      for (let k = 0; k < 15; k++) { stepSim(FIXED_DT, input.state); animateAll(); }
       renderScene(); updateHud();
     },
     step(n) {
-      for (let i = 0; i < (n || 1); i++) stepSim(FIXED_DT, input.state);
+      for (let i = 0; i < (n || 1); i++) { stepSim(FIXED_DT, input.state); animateAll(); }
       renderScene(); updateHud();
     },
+    // Re-render the frozen instant so temporal passes converge (used by captures)
+    settle(n) { for (let i = 0; i < (n || 1); i++) renderScene(); },
+    gfx: renderer,
+    // Free inspection camera [eye xyz, target xyz] or null, and the live actors (animation sheets, perf run)
+    view(v) { freeCam = v; },
+    actors: () => [player, enemy],
     getState() {
       let sum = 0, mx = 0;
       const sorted = [];

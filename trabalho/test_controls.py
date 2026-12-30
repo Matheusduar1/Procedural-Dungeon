@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Automated verification of controls, Souls combat, lock-on, gamepad API, door unlock & room progression."""
 import asyncio
+import json
 import math
 import os
 import shutil
@@ -400,6 +401,33 @@ async def run():
 
                 await test_multi_hit_status("mage", "staff_ice", "freezeTimer", "Mage Ice spell freezes enemy after 3 hits")
 
+                # 11b. Animation rig: planted feet never slide, both hands stay on two-handed hafts, cape keeps its length
+                rig = json.loads(await eval_js("""(() => {
+                  const G = window.__GAME__; G.start(42137); G.setClass('warrior'); G.equipWeapon('greatsword_2h');
+                  const [A, B] = G.actors(); B.x = 6; B.z = -8;
+                  let slide = 0, grip = 0, cape = 0, steps = 0, bad = 0, px = [0, 0], pz = [0, 0], pf = [0, 0];
+                  for (let i = 0; i < 150; i++) {
+                    if (i < 100) { A.vz = i < 50 ? -5 : 3; A.vx = i < 50 ? 0 : 3; } G.step(1);
+                    const r = A.rig;
+                    for (let f = 0; f < 2; f++) {
+                      if (pf[f] >= 1 && r.ft[f] >= 1) slide = Math.max(slide, Math.hypot(r.fx[f] - px[f], r.fz[f] - pz[f]));
+                      if (pf[f] < 1 && r.ft[f] >= 1) steps++;
+                      px[f] = r.fx[f]; pz[f] = r.fz[f]; pf[f] = r.ft[f];
+                    }
+                    const W = r.m[10], L = r.m[12];
+                    const h = [0, 1, 2].map((k) => L[12 + k] + L[4 + k] * -0.352 + L[8 + k] * 0.046 - W[12 + k]);
+                    const t = h[0] * W[4] + h[1] * W[5] + h[2] * W[6];
+                    grip = Math.max(grip, Math.hypot(h[0] - W[4] * t, h[1] - W[5] * t, h[2] - W[6] * t));
+                    for (let k = 3; k < 21; k += 3) cape = Math.max(cape, Math.hypot(r.c[k] - r.c[k - 3], r.c[k + 1] - r.c[k - 2], r.c[k + 2] - r.c[k - 1]) / 0.19);
+                    for (const m of r.m) for (const v of m) if (!isFinite(v)) bad++;
+                  }
+                  return JSON.stringify({ slide, grip, cape, steps, bad });
+                })()"""))
+                assert_true(rig["bad"] == 0, "Animation rig never produces NaN/Infinity")
+                assert_true(rig["steps"] >= 6 and rig["slide"] < 0.002, f"Planted feet do not slide while travelling (steps={rig['steps']}, max slide={rig['slide']:.4f} m)")
+                assert_true(rig["grip"] < 0.06, f"Off hand stays on the two-handed haft (max gap={rig['grip']:.3f} m)")
+                assert_true(rig["cape"] < 1.05, f"Cape segments keep their length (max stretch={rig['cape']:.3f}x)")
+
                 # 12. Verify Archer bows (Common, Fast, Giant dmg, Magic slow, Lightning faster/less dmg, Vine stun)
                 async def shoot_and_measure(bow_id):
                     await eval_js(f"window.__GAME__.start(42137); window.__GAME__.setClass('archer'); window.__GAME__.equipWeapon('{bow_id}');")
@@ -441,7 +469,25 @@ async def run():
                 await eval_js("window.__GAME__.setClass('warrior'); window.__GAME__.openCards();")
                 st_cards = await eval_js("window.__GAME__.getState()")
                 assert_true(st_cards["screen"] == "cards" and len(st_cards["cards"]) == 3, "Roguelike reward presents 3 distinct cards")
-                await eval_js("window.__GAME__.pickCard(0)")
+                # Every card shows a rendered portrait and the numbers the combat code will really use
+                art = await eval_js("""(async()=>{ for(let i=0;i<8;i++) await new Promise(requestAnimationFrame);
+                  return [0,1,2].map(i=>{const c=document.querySelector('#card-'+i+' canvas'),d=c.getContext('2d').getImageData(0,0,560,560).data;let n=0;for(let k=0;k<d.length;k+=4)if(d[k]+d[k+1]+d[k+2]>150)n++;return n/313600})})()""")
+                assert_true(all(0.03 < a < 0.9 for a in art), f"Each card has a rendered portrait {[round(a, 2) for a in art]}")
+                assert_true(len(set(c["id"] for c in st_cards["cards"])) == 3 and st_cards["player"]["weaponId"] not in [c["id"] for c in st_cards["cards"]], "Cards never repeat nor offer the weapon in hand")
+                relic = await eval_js("""(async()=>{ const G=__GAME__, p=G.actors()[0], out=[];
+                  for(let n=0;n<40;n++){ G.openCards(); const i=G.getState().cards.findIndex(c=>c.kind==='relic'), id=G.getState().cards[i].id;
+                    const txt=[...document.querySelectorAll('#card-'+i+' .c-big')].map(e=>+e.textContent.split('→')[1].trim().replace(',','.'));
+                    const before=JSON.stringify([p.maxHp,p.maxSp,p.maxFlasks]); G.pickCard(i);
+                    const w=p.weapon, real={hp:p.maxHp,atk:Math.round(w.dmg*p.dmgMul),spd:Math.round(10/G.getState().player.atkDur)/10,sp:p.maxSp,post:Math.round(w.post*p.postMul)}[id];
+                    out.push([id, txt.length===0||txt.includes(real), p.flasks<=p.maxFlasks]); }
+                  G.setClass('warrior'); return {ok:out.every(o=>o[1]), flasks:out.every(o=>o[2]), ids:[...new Set(out.map(o=>o[0]))].length}; })()""")
+                assert_true(relic["ok"] and relic["ids"] == 5, f"All 5 relics give exactly what their card promised {relic}")
+                assert_true(relic["flasks"], "Flasks never exceed the maximum")
+                early = await eval_js("""(async()=>{ const G=__GAME__, key=c=>{for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:c,key:c,bubbles:true}));};
+                  G.openCards(); key('Space'); for(let i=0;i<4;i++) await new Promise(requestAnimationFrame); const a=G.getState().screen;
+                  await new Promise(r=>setTimeout(r,900)); key('Digit2'); const id=G.getState().cards[1]; await new Promise(r=>setTimeout(r,900)); return [a,G.getState().screen,id.kind!=='wep'||G.getState().player.weaponId===id.id]; })()""")
+                assert_true(early == ["cards", "play", True], f"A roll pressed as the cards arrive picks nothing; key 2 takes the second card {early}")
+                await eval_js("window.__GAME__.setClass('warrior'); window.__GAME__.openCards(); window.__GAME__.pickCard(0)")
                 assert_true(await eval_js("window.__GAME__.getState().screen") == "play", "Picking roguelike card equips reward & returns to play")
 
                 await eval_js("window.__GAME__.setQuality(-1);")
