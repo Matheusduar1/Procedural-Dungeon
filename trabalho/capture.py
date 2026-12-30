@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Captures multi-pose & gameplay screenshots of index.html in headless Chrome via CDP for blind Visual Critic inspection."""
+"""Renders for the blind visual critic: fixed poses plus bursts of 8 consecutive frames of scripted play, 2560x1440.
+
+usage: python trabalho/capture.py [round=r11] [only=name,name]
+The page clock is driven by hand (one tick = 1/60 s), so every round captures exactly the same instants.
+"""
 import asyncio
 import base64
 import os
@@ -17,6 +21,49 @@ OUT_DIR = Path(__file__).resolve().parent / "renders"
 ROUND = sys.argv[1] if len(sys.argv) > 1 else "r11"
 ROUND_DIR = OUT_DIR / ROUND
 ROUND_DIR.mkdir(parents=True, exist_ok=True)
+ONLY = set(sys.argv[2].split(",")) if len(sys.argv) > 2 else None
+W, H = 2560, 1440
+
+# requestAnimationFrame is captured before the page loads: tick(n) runs n real game frames, input polling included
+CLOCK = """
+let __cb = null, __t = 0, __s = 7;
+Math.random = () => (__s = (__s * 16807) % 2147483647) / 2147483647;
+window.requestAnimationFrame = (f) => { __cb = f; return 1; };
+window.tick = (n) => { __t = __t || performance.now() + 50; for (let i = 0; i < (n || 1); i++) { const f = __cb; __t += 1000 / 60; f(__t); } };
+window.key = (c, d) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c, key: c, bubbles: true }));
+window.tap = (c) => { key(c, true); tick(1); key(c, false); };
+window.G = null;
+window.room = (n) => { G = __GAME__; __s = 7; for (const k of ['KeyW', 'KeyS', 'KeyA', 'KeyD']) key(k, false); G.setPose(0); G.start(42137); G.setClass('warrior'); for (let i = 0; i < n; i++) G.advanceRoom(); tick(70); };
+"""
+
+STILLS = {
+    "01_title": "__GAME__.openMenu('title'); tick(60);",
+    "02_room1_wide": "room(0); G.setPose(1);",
+    "03_hero_close": "room(0); G.setPose(2);",
+    "04_enemy1_close": "room(0); G.setPose(4);",
+    "05_combat_guard": "room(0); G.setCombatShowcase();",
+    "06_heavy_slash": "room(0); G.triggerSlashShowcase();",
+    "07_door_open": "room(0); G.defeatEnemyNow(false); G.setPose(5);",
+    "08_room2_wide": "room(1); G.setPose(1);",
+    "09_enemy2_close": "room(1); G.setPose(4);",
+    "10_room3_wide": "room(2); G.setPose(1);",
+    "11_enemy3_close": "room(2); G.setPose(4);",
+    "12_room4_wide": "room(3); G.setPose(1);",
+    "13_enemy5_close": "room(4); G.setPose(4);",
+    "14_mage_ice": "room(0); G.setupMageShowcase();",
+    "15_archer_vines": "room(0); G.setupArcherVineShowcase();",
+    "17_cards": "room(0); G.defeatEnemyNow(false); tick(30); G.openCards(); tick(50);",
+    "18_cards_mage": "room(1); G.setClass('mage'); G.openCards(); tick(50);",
+    "19_cards_archer": "room(0); G.setClass('archer'); G.openCards(); tick(50); tap('ArrowRight'); tick(20);",
+    "16_play_camera": "room(2); tap('Tab'); key('KeyW', true); tick(30); key('KeyW', false); tick(20);",
+}
+# Setup, then 8 consecutive frames
+BURSTS = {
+    "b1_run": "room(0); G.actors()[1].z = -9; key('KeyW', true); key('KeyD', true); tick(34);",
+    "b2_attack": "room(0); { const [a, b] = G.actors(); b.x = a.x; b.z = a.z - 2.0; b.state = 'stalk'; b.stateTimer = 2; } tap('Tab'); tick(3); tap('KeyJ'); tick(7);",
+    "b3_roll": "room(3); G.actors()[1].z = -7; tap('Tab'); tick(6); key('KeyD', true); tick(4); tap('Space'); key('KeyD', false); tick(5);",
+    "b4_enemy_attack": "room(1); { const [a, b] = G.actors(); b.x = a.x; b.z = a.z - 2.4; } tap('Tab'); for (let i = 0; i < 400 && G.getState().enemy.state !== 'active'; i++) { G.actors()[0].hp = 100; tick(1); } tick(4);",
+}
 
 
 def find_chrome():
@@ -56,14 +103,15 @@ async def run():
             "--enable-webgl",
             "--ignore-gpu-blocklist",
             "--no-sandbox",
-            "--window-size=1920,1080",
+            "--force_high_performance_gpu",
+            "--autoplay-policy=no-user-gesture-required",
+            f"--window-size={W},{H}",
             "about:blank",
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
     errors = []
-    state = None
     try:
         async with aiohttp.ClientSession() as session:
             targets = None
@@ -105,15 +153,15 @@ async def run():
                     return r.get("result", {}).get("value")
 
                 async def shot(filename):
-                    await eval_js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
                     res = await send("Page.captureScreenshot", {"format": "png"})
                     (ROUND_DIR / filename).write_bytes(base64.b64decode(res["data"]))
 
                 await send("Page.enable")
                 await send("Runtime.enable")
                 await send("Emulation.setDeviceMetricsOverride", {
-                    "width": 1920, "height": 1080, "deviceScaleFactor": 1, "mobile": False
+                    "width": W, "height": H, "deviceScaleFactor": 1, "mobile": False
                 })
+                await send("Page.addScriptToEvaluateOnNewDocument", {"source": CLOCK})
                 await send("Page.navigate", {"url": HTML_URL})
 
                 for _ in range(100):
@@ -123,58 +171,29 @@ async def run():
                 else:
                     raise RuntimeError("Timed out waiting for window.__GAME__")
 
-                # 1. Title screen
-                await eval_js("window.__GAME__.step(45)")
-                await shot("01_menu_title.png")
-
-                # 2. Pose 1: Wide dungeon entrance view (Room 1, deterministic seed 42137)
-                await eval_js("window.__GAME__.start(42137); window.__GAME__.step(25); window.__GAME__.setPose(1);")
-                await shot("02_pose1_entrance.png")
-
-                # 3. Pose 2: Warrior close-up (frozen pose, clean framing)
-                await eval_js("window.__GAME__.setPose(2);")
-                await shot("03_pose2_warrior_closeup.png")
-
-                # 4. Pose 4: Procedural Enemy front/3-4 close-up (frozen pose, zero damage overlay)
-                await eval_js("window.__GAME__.setPose(4);")
-                await shot("04_pose4_enemy_closeup.png")
-
-                # 5. Live Combat Showcase: Target Lock-On reticle + Shield raised + Enemy telegraphing + Souls HUD
-                await eval_js("window.__GAME__.setPose(0); window.__GAME__.setCombatShowcase();")
-                await shot("05_combat_lockon_hud.png")
-
-                # 6. Mid-slash Heavy Attack with 3D sword trail & sparks
-                await eval_js("window.__GAME__.triggerSlashShowcase();")
-                await shot("06_combat_slash_fx.png")
-
-                # 7. Defeat enemy -> Door unlocks & opens revealing lit sanctuary corridor!
-                await eval_js("window.__GAME__.defeatEnemyNow(false); window.__GAME__.setPose(5);")
-                await shot("07_door_unlocked_open.png")
-
-                # 8. Advance to Room 2 (different procedural biome, layout & enemy!)
-                await eval_js("window.__GAME__.advanceRoom(); window.__GAME__.setPose(1);")
-                await shot("08_room2_procedural.png")
-
-                # 9. Mage class + Ice Staff casting on frozen crystal-encased enemy
-                await eval_js("window.__GAME__.setupMageShowcase();")
-                await shot("09_mage_ice_cast.png")
-
-                # 10. Archer class + Vine Bow drawing while 3D vines coil around stunned enemy
-                await eval_js("window.__GAME__.setupArcherVineShowcase();")
-                await shot("10_archer_vine_stun.png")
-
-                # 11. Roguelike 3-card reward modal after clearing a room
-                await eval_js("window.__GAME__.setClass('warrior'); window.__GAME__.openCards();")
-                await shot("11_roguelike_cards.png")
-
-                state = await eval_js("window.__GAME__.getState()")
+                count = 0
+                for name, js in STILLS.items():
+                    if ONLY and name not in ONLY:
+                        continue
+                    # settle() re-renders the frozen instant until the temporal filters converge
+                    await eval_js("{" + js + "} __GAME__.settle(24); 0")
+                    await shot(f"{name}.png")
+                    count += 1
+                for name, js in BURSTS.items():
+                    if ONLY and name not in ONLY:
+                        continue
+                    await eval_js("{" + js + "} 0")
+                    for k in range(8):
+                        await eval_js("tick(1); 0")
+                        await shot(f"{name}_{k + 1}.png")
+                        count += 1
+                gl_error = await eval_js("__GAME__.gfx.gl.getError()")
     finally:
         proc.kill()
         proc.wait()
         shutil.rmtree(udd, ignore_errors=True)
 
-    print(f"Captured 11 renders in {ROUND_DIR}")
-    print(f"Room 2 state: biome={state['biome']}, enemy={state['enemy']['name']} ({state['enemy']['archetype']})")
+    print(f"Captured {count} renders ({W}x{H}) in {ROUND_DIR}, glError={gl_error}")
     if errors:
         print("ERRORS FOUND:")
         for e in errors:

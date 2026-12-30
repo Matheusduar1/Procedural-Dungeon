@@ -3,9 +3,9 @@
 
 function createInputManager(canvas) {
   const keys = Object.create(null);
-  const prevKeys = Object.create(null);
+  const taps = Object.create(null); // down-edges since the last poll, so taps shorter than a frame still count
   let mouseDx = 0, mouseDy = 0;
-  let mouseDownL = false, mouseDownR = false, prevMouseL = false, prevMouseR = false;
+  let mouseDownL = false, mouseDownR = false, mouseClickL = false, mouseClickR = false;
   let mouseClickM = false;
   let dragging = false, lastMx = 0, lastMy = 0;
   let pointerLocked = false;
@@ -46,6 +46,7 @@ function createInputManager(canvas) {
     if (code === 'Space' || code === 'Tab' || code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight') {
       e.preventDefault();
     }
+    if (!e.repeat) taps[code] = true;
     keys[code] = true;
     lastInputMode = 'kb';
   });
@@ -63,8 +64,8 @@ function createInputManager(canvas) {
 
   canvas.addEventListener('mousedown', (e) => {
     lastInputMode = 'kb';
-    if (e.button === 0) mouseDownL = true;
-    if (e.button === 2) mouseDownR = true;
+    if (e.button === 0) mouseDownL = mouseClickL = true;
+    if (e.button === 2) mouseDownR = mouseClickR = true;
     if (e.button === 1) { e.preventDefault(); mouseClickM = true; }
     if (!pointerLocked) {
       dragging = true;
@@ -107,7 +108,7 @@ function createInputManager(canvas) {
   });
 
   function keyPressed(code) {
-    return !!keys[code] && !prevKeys[code];
+    return !!taps[code];
   }
 
   function applyDeadzone(v, dz) {
@@ -133,8 +134,8 @@ function createInputManager(canvas) {
     if (keys['ArrowRight']) cx += 2.3 * dt * sensitivity;
 
     const shift = !!(keys['ShiftLeft'] || keys['ShiftRight']);
-    const lJust = mouseDownL && !prevMouseL;
-    const rJust = mouseDownR && !prevMouseR;
+    const lJust = mouseClickL;
+    const rJust = mouseClickR;
 
     let lightAtk = (lJust && !shift) || keyPressed('KeyJ');
     let heavyAtk = (lJust && shift) || keyPressed('KeyK') || keyPressed('KeyQ');
@@ -248,10 +249,8 @@ function createInputManager(canvas) {
     state.gamepadName = gamepadName;
     state.mode = lastInputMode;
 
-    // Save previous keyboard/mouse state
-    for (const k in keys) prevKeys[k] = keys[k];
-    prevMouseL = mouseDownL;
-    prevMouseR = mouseDownR;
+    for (const k in taps) taps[k] = false;
+    mouseClickL = mouseClickR = false;
     return state;
   }
 

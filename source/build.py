@@ -1,5 +1,4 @@
 # source/build.py - Zero-dependency bundler & safe JS/GLSL/CSS/HTML minifier (< 100 KB single index.html)
-import base64
 import pathlib
 import re
 import sys
@@ -13,7 +12,7 @@ OUT_PATH = ROOT_DIR / 'index.html'
 
 # Internal-only identifiers (NEVER collide with WebGL/DOM/Audio/Gamepad/window.__GAME__ APIs)
 INTERNAL_MAP = [
-  ['MAT_CREATURE', '_M5'], ['MAT_EMISSIVE', '_M4'], ['MAT_FOGWALL', '_M6'],
+  ['MAT_CREATURE', '_M5'], ['MAT_ICE', '_M10'], ['MAT_EMISSIVE', '_M4'], ['MAT_FOGWALL', '_M6'],
   ['MAT_FABRIC', '_M3'], ['MAT_STONE', '_M0'], ['MAT_METAL', '_M1'], ['MAT_WOOD', '_M2'],
   ['addHeaterShield', '_aHS'], ['addGothicArch', '_aGA'], ['addTaperBox', '_aTB'],
   ['addRotZBox', '_aRB'], ['addCylinder', '_aCY'], ['addSphere', '_aSP'],
@@ -60,7 +59,7 @@ INTERNAL_MAP = [
   ['accentCol', '_aCl'], ['metalCol', '_mCl'], ['darkMetal', '_dMl'], ['darkSteel', '_dSt'],
   ['clothCol', '_cCl'], ['glowCol', '_gCl'], ['offhandMesh', '_oMs'],
   ['ceilingMesh', '_cMg'], ['staticMesh', '_sMg'], ['doorMesh', '_dMg'], ['sealMesh', '_slM'],
-  ['lightShafts', '_lSh'], ['addWallTorch', '_aWT'], ['addBrazier', '_aBZ'], ['addPillar', '_aPL'],
+  ['addWallTorch', '_aWT'], ['addBrazier', '_aBZ'], ['addPillar', '_aPL'],
   ['gamepadConnected', '_gpC'], ['gamepadName', '_gpN'], ['pointerLocked', '_pLk'],
   ['lastInputMode', '_lIM'], ['stickNavCooldown', '_sNC'], ['applyDeadzone', '_aDZ'],
   ['parryPressed', '_pPr'], ['blockPressed', '_bPr'], ['lockToggle', '_lTg'],
@@ -111,17 +110,43 @@ BUILTIN_MAP = {
 }
 
 GLSL_MAP = [
-  ['vShadowPos', 'vS'], ['vWNorm', 'vN'], ['vWPos', 'vP'], ['vCol', 'vC'], ['vMat', 'vM'],
-  ['sampleShadow', 'sS'], ['bumpNormal', 'bN'], ['evalPBR', 'eP'], ['vnoise', 'vN0'],
-  ['hash31', 'h3'], ['puddleMask', 'pM'], ['floorGrime', 'fG'], ['cornerAO', 'cA'],
-  ['wallDist', 'wD'], ['isFloor', 'iF'], ['tonemap', 'tM'], ['lockedFog', 'lF'], ['openFog', 'oF'],
-  ['ignNoise', 'iN'], ['linDepth', 'lD'], ['calcSSAO', 'cO'], ['stoneFade', 'sF'],
-  ['mossNoise', 'mN'], ['mossMask', 'mM'], ['waterAmt', 'wA'], ['detailFade', 'dF'],
-  ['brushCoord', 'bC'], ['edgeWear', 'eW'], ['edgeChip', 'eC'], ['tileTint', 'tT'],
-  ['crossWeave', 'cW'], ['aspectRad', 'aR'], ['distFade', 'dT'],
-  ['crackZone', 'ckZ'], ['geomRough', 'gmR'], ['specAtten', 'spA'],
-  ['sootPatch', 'stP'], ['oxMask', 'oxM'], ['bEdge', 'bdE'],
+  ['vnoise', 'vN'], ['hash31', 'h3'],
 ]
+
+
+# 7 bits per character: safe in UTF-8, 14% smaller than base64. The six characters an inline
+# template literal cannot hold travel together with the following value inside one 2-byte character.
+ILLEGAL = [0, 13, 96, 92, 36, 60]
+
+
+def pack7(data: bytes) -> str:
+  vals, acc, bits = [], 0, 0
+  for b in data:
+    acc = (acc << 8) | b
+    bits += 8
+    while bits >= 7:
+      bits -= 7
+      vals.append((acc >> bits) & 127)
+      acc &= (1 << bits) - 1
+  if bits:
+    vals.append((acc << (7 - bits)) & 127)
+  out, i = [], 0
+  while i < len(vals):
+    v = vals[i]
+    if v in ILLEGAL:
+      nxt = vals[i + 1] if i + 1 < len(vals) else 0
+      out.append(chr(1024 | ILLEGAL.index(v) << 7 | nxt))
+      i += 2
+    else:
+      out.append(chr(v))
+      i += 1
+  return ''.join(out)
+
+
+UNPACK = (
+  'let a=0,n=0,k=0;const b=new Uint8Array(%d),p=v=>{a=a<<7|v;n+=7;if(n>7)b[k++]=a>>(n-=8)};'
+  'for(const c of `%s`){const x=c.charCodeAt();x>1023?(p([0,13,96,92,36,60][x>>7&7]),p(x&127)):p(x)}'
+)
 
 
 def is_word(c: str) -> bool:
@@ -142,6 +167,8 @@ def compact_glsl(tpl: str) -> str:
     body = re.sub(r'\b' + re.escape(k) + r'\b', v, body)
   body = re.sub(r'\s*([=+\-*/<>!&|?:,;{}()[\]])\s*', r'\1', body)
   body = re.sub(r'\s+', ' ', body).strip()
+  body = re.sub(r'(\d\.)0+(?![\d.])', r'\1', body)
+  body = re.sub(r'(?<![\w.])0(\.\d)', r'\1', body)
   return first + '\n' + body
 
 
@@ -195,7 +222,7 @@ def minify_js(code: str) -> str:
         tpl_chars.append(c)
         i += 1
       tpl = ''.join(tpl_chars)
-      pass1.append((compact_glsl(tpl) if '#version 300 es' in tpl else tpl) + '`')
+      pass1.append((compact_glsl(tpl) if '#version 300 es' in tpl or '//glsl' in tpl else tpl) + '`')
       continue
     pass1.append(ch)
     i += 1
@@ -312,43 +339,31 @@ def main():
     payload = css_m.group(1) + '\x1f' + body_m.group(1) + '\x1f' + js_min
     co = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15)
     deflated_raw = co.compress(payload.encode('utf-8')) + co.flush()
-    deflated_b64 = base64.b64encode(deflated_raw).decode('ascii')
     head_clean = re.sub(r'<style>[\s\S]*?</style>', '', tpl[:tpl.index('<body>')])
     final_html = (
       head_clean
       + '<body style="margin:0;background:#050609"><script>'
-      + "(async()=>{const b=Uint8Array.from(atob('" + deflated_b64 + "'),c=>c.charCodeAt(0)),"
-      + "t=(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\\x1f'),"
+      + '(async()=>{' + UNPACK % (len(deflated_raw), pack7(deflated_raw))
+      + "const t=(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\\x1f'),"
       + "s=document.createElement('style'),e=document.createElement('script');"
       + "s.textContent=t[0];document.head.appendChild(s);document.body.innerHTML=t[1];"
       + "e.textContent=t[2];document.body.appendChild(e)})();"
       + '</script></body></html>'
     )
   else:
-    co = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15)
-    deflated_raw = co.compress(js_min.encode('utf-8')) + co.flush()
-    deflated_b64 = base64.b64encode(deflated_raw).decode('ascii')
-    loader = (
-      "(async()=>{const b=Uint8Array.from(atob('" + deflated_b64 + "'),c=>c.charCodeAt(0)),"
-      "s=new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))),"
-      "e=document.createElement('script');e.textContent=await s.text();document.body.appendChild(e)})();"
-    )
-    final_html = tpl.replace('/*__BUNDLE_JS__*/', loader, 1)
+    sys.exit('template.html: <style> or bundle placeholder not found')
 
-  OUT_PATH.write_text(final_html, encoding='utf-8')
+  OUT_PATH.write_bytes(final_html.encode('utf-8'))
   total_bytes = len(final_html.encode('utf-8'))
   plain_bytes = len(tpl.replace('/*__BUNDLE_JS__*/', js_min, 1).encode('utf-8'))
   print(f'Built {OUT_PATH}')
   print(f'Modules ({len(files)}): {", ".join(f.name for f in files)}')
   print(f'Plain minified HTML: {plain_bytes} bytes ({plain_bytes / 1024:.2f} KB)')
   print(f'Final single-file index.html size: {total_bytes} bytes ({total_bytes / 1024:.2f} KB)')
-  if total_bytes >= 128000:
-    print('ERROR: Exceeds 125 KB ceiling!')
-    sys.exit(1)
   if total_bytes >= 102400:
-    print(f'NOTE: Realism bundle above 100 KB target ({total_bytes / 1024:.2f} KB <= 125 KB ceiling).')
-  else:
-    print('SIZE GATE PASSED: Under 100 KB!')
+    print('ERROR: size gate failed (100 KB)')
+    sys.exit(1)
+  print('SIZE GATE PASSED: Under 100 KB!')
 
 
 if __name__ == '__main__':

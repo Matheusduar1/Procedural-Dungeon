@@ -1,57 +1,127 @@
 // 05_entities.js - Heroic Proportions, Zero-Gap Articulation, Tattered Wraith & Massive Colossus
 'use strict';
 
-function buildPleatedCapeMeshes(gl, col, darkCol, tattered) {
-  const bCape = createMeshBuilder();
-  const cols = 8, totalW = tattered ? 0.44 : 0.48, segH = 0.215, cw = totalW / cols;
-  for (let i = 0; i < cols; i++) {
-    const x0 = -totalW * 0.5 + i * cw, x1 = x0 + cw;
-    const f0 = i / cols, f1 = (i + 1) / cols;
-    const z0 = -Math.sin(f0 * PI) * 0.046 - Math.sin(f0 * PI * 3) * 0.009;
-    const z1 = -Math.sin(f1 * PI) * 0.046 - Math.sin(f1 * PI * 3) * 0.009;
-    const sh = 0.90 + 0.10 * Math.cos(f0 * TAU * 1.5);
-    const c = (i % 2 === 0) ? [col[0] * sh, col[1] * sh, col[2] * sh] : [darkCol[0] * 1.08, darkCol[1] * 1.08, darkCol[2] * 1.08];
-    const th = 0.006;
-    const bx0 = x0 * 1.045, bx1 = x1 * 1.045;
-    bCape.addQuad(x1, 0, z1, x0, 0, z0, bx0, -segH, z0 - 0.005, bx1, -segH, z1 - 0.005, c[0], c[1], c[2], MAT_FABRIC);
-    bCape.addQuad(x0, 0, z0 + th, x1, 0, z1 + th, bx1, -segH, z1 + th - 0.005, bx0, -segH, z0 + th - 0.005, darkCol[0], darkCol[1], darkCol[2], MAT_FABRIC);
-  }
+const bell = (x, w) => Math.exp(-(x * x) / (w * w));
 
-  const bHem = createMeshBuilder();
-  const hNodes = tattered ? [0.18, 0.23, 0.20, 0.25, 0.24, 0.20, 0.23, 0.19, 0.17] : [0.17, 0.20, 0.22, 0.23, 0.23, 0.23, 0.22, 0.20, 0.17];
-  for (let i = 0; i < cols; i++) {
-    const x0 = -totalW * 0.5 + i * cw, x1 = x0 + cw;
-    const f0 = i / cols, f1 = (i + 1) / cols;
-    const z0 = -Math.sin(f0 * PI) * 0.046 - Math.sin(f0 * PI * 3) * 0.009;
-    const z1 = -Math.sin(f1 * PI) * 0.046 - Math.sin(f1 * PI * 3) * 0.009;
-    const c = (i % 2 === 0) ? darkCol : [darkCol[0] * 0.88, darkCol[1] * 0.88, darkCol[2] * 0.88];
-    const bx0 = x0 * 1.06, bx1 = x1 * 1.06;
-    const h0 = hNodes[i], h1 = hNodes[i + 1];
-    bHem.addQuad(x1, 0, z1, x0, 0, z0, bx0, -h0, z0 - 0.006, bx1, -h1, z1 - 0.006, c[0], c[1], c[2], MAT_FABRIC);
-    bHem.addQuad(x0, 0, z0 + 0.006, x1, 0, z1 + 0.006, bx1, -h1, z1, bx0, -h0, z0, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, MAT_FABRIC);
+// One continuous woollen cape hanging from y = 0: gathered at the shoulders, folds opening and drifting towards a worn hem.
+// The vertex shader bends it along the simulated chain (0.19 m per link).
+function buildCape(gl, col, hemCol, tattered) {
+  const b = createMeshBuilder(), W = tattered ? 0.46 : 0.52, L = 1.14;
+  // Gathered over both shoulders, falling in deep organ-pipe folds that open and die out towards an uneven hem
+  const cloth = (v0, off) => (u, v) => {
+    const t = lerp(1, v0, v), x = 2 * u - 1, k = smoothstep(0, 0.5, t), up = smoothstep(0.30, 0, t), c = Math.pow(Math.abs(x), 2.6);
+    const edge = t * t * (0.022 * Math.sin(u * 23) + 0.016 * Math.sin(u * 9 + 2) + (tattered ? 0.085 * Math.abs(Math.sin(u * 19 + 1)) : 0));
+    const w = u * 27 + Math.sin(u * 7) * 1.6 + Math.sin(t * 4 + u * 5) * 0.45, f = Math.sin(w) * 0.7 + Math.sin(w * 1.63 + 1.9 - t) * 0.3;
+    return [x * W * lerp(0.40, 0.62 + 0.05 * Math.sin(t * 5), smoothstep(0, 0.8, t)) + 0.012 * Math.cos(w) * k, -t * L - edge + up * (c * 0.075 - (1 - c) * 0.035),
+      -(1 - x * x) * lerp(0.050, 0.085, t) + up * c * 0.150 + (f - 1) * lerp(0.012, 0.040, k) + off];
+  };
+  b.addShell(cloth(0, 0), 64, 26, col, MAT_FABRIC, 0.007);
+  // Folded border sewn along the hem
+  b.addShell(cloth(0.945, 0.004), 64, 3, hemCol, MAT_FABRIC, 0.015);
+  const m = b.build(gl);
+  m.sk = new Float32Array(42); m.pk = new Float32Array(42);
+  return m;
+}
+
+// Draped hood with a pointed face opening, rolled lip, soft peak falling back and a mantle over the shoulders
+function buildHood(b, col, dark, eye, peak) {
+  b.addSphere(0, 0.17, 0.012, 0.098, 0.125, 0.100, 14, 8, [0.006, 0.006, 0.008], MAT_LEATHER);
+  const f0 = (a) => Math.abs(wrapAngle(a - PI * 0.5)), fold = (a, v) => 1 + 0.050 * Math.sin(a * 9 + v * 6) * Math.pow(1 - v, 3) + 0.012 * Math.sin(a * 4 - v * 11);
+  const P = [[0.186, -0.075], [0.158, -0.01], [0.147, 0.06], [0.147, 0.15], [0.134, 0.23], [0.104, 0.295], [0.058, 0.338], [0.002, 0.355]];
+  b.addSculpt(0, 0, -0.018, P, 44, 22, col, MAT_FABRIC, 0.92, 1.20, (a, v) => fold(a, v) * (1 + 0.06 * bell(f0(a) - 0.62, 0.34) * smoothstep(1, 0.5, v) + 0.18 * bell(f0(a), 0.5) * smoothstep(0.5, 0.8, v)), 0.013, PI * 0.5 + 0.66, TAU - 1.32);
+  // Brow closing the opening above the eyes
+  b.addSculpt(0, 0, -0.018, [[0.140, 0.222], [0.128, 0.262], [0.099, 0.306], [0.052, 0.344]], 20, 8, col, MAT_FABRIC, 0.92, 1.20, (a, v) => 1 + 0.17 * bell(f0(a), 0.42) * (1 - v * 0.6), 0.013, PI * 0.5 - 0.72, 1.44);
+  // Soft peak drooping behind
+  b.addShell((u, v) => {
+    const a = u * TAU, r = 0.070 * Math.pow(1 - v, 0.8) * (1 + 0.06 * Math.sin(a * 5 + v * 9)) + 0.002, t = v * peak * 6;
+    return [Math.cos(a) * r, 0.225 + v * 0.04 - v * v * (0.02 + peak) + Math.sin(a) * r * Math.cos(t * 0.5), -0.075 - v * (0.10 + peak * 0.6) - Math.sin(a) * r * Math.sin(t * 0.5)];
+  }, 22, 12, col, MAT_FABRIC);
+  b.addSculpt(0, 0, -0.018, [[0.262, -0.170], [0.250, -0.125], [0.200, -0.070], [0.158, -0.020], [0.140, 0.030]], 44, 12, col, MAT_FABRIC, 1.06, 0.92, (a, v) => 1 + 0.035 * Math.sin(a * 11 + v * 3) * (1 - v), 0.010);
+  for (const s of [-1, 1]) b.addSphere(s * 0.036, 0.186, 0.106, 0.012, 0.005, 0.006, 8, 4, eye, MAT_EMISSIVE);
+}
+
+// Forged bascinet: ridged skull, two-part visor with a real sight gap over a black void, breaths, mail aventail
+function buildHelm(b, col, trim, snout, glow) {
+  b.addSphere(0, 0.165, 0.014, 0.100, 0.118, 0.112, 16, 10, [0.004, 0.004, 0.005], MAT_LEATHER);
+  const front = (a) => wrapAngle(a - PI * 0.5);
+  b.addSculpt(0, 0, -0.008, [[0.106, 0.03], [0.119, 0.09], [0.123, 0.17], [0.114, 0.235], [0.088, 0.285], [0.048, 0.320], [0, 0.334]], 36, 16, col, MAT_METAL, 0.93, 1.13,
+    (a, v) => 1 + 0.07 * bell(Math.cos(a), 0.13) * smoothstep(0.45, 0.8, v) - 0.34 * smoothstep(0.74, 0.56, Math.abs(front(a))) * smoothstep(0.66, 0.52, v));
+  // Both visor plates taper towards the pivots so no edge floats off the skull
+  const plate = (y0, y1, r, sn, w, c, th) => b.addShell((u, v) => {
+    const t = (u - 0.5) * 2.7, e = smoothstep(0.62, 1.35, Math.abs(t)), y = lerp(lerp(y0, 0.170, e), lerp(y1, 0.196, e), v);
+    const k = sn(v) * bell(t, w), q = r + k - Math.max(0, y - 0.19) * 0.30 - e * 0.004;
+    return [-Math.sin(t) * q * 0.93, y - k * 0.22, Math.cos(t) * q * 1.13 - 0.008];
+  }, 32, 10, c, MAT_METAL, th);
+  plate(0.026, 0.177, 0.129, (v) => snout * Math.sin(PI * (0.12 + v * 0.74)), 0.40, col, 0.006);
+  plate(0.166, 0.178, 0.132, () => snout * 0.42, 0.40, trim, 0.006);
+  plate(0.188, 0.262, 0.130, (v) => 0.020 * (1 - v), 0.26, col, 0.006);
+  for (const s of [-1, 1]) {
+    b.addTubeSeg(s * 0.108, 0.188, 0.022, s * 0.130, 0.188, 0.024, 0.022, 0.017, 12, trim, MAT_METAL);
+    b.addSphere(s * 0.130, 0.188, 0.024, 0.008, 0.016, 0.016, 10, 6, trim, MAT_METAL);
+    for (let k = 0; k < 9; k++) {
+      const t = 0.30 + (k % 3) * 0.13, v = 0.36 + Math.floor(k / 3) * 0.17, q = 0.131 + snout * Math.sin(PI * (0.12 + v * 0.74)) * bell(t, 0.40);
+      b.addSphere(s * Math.sin(t) * q * 0.93, lerp(0.030, 0.174, v) - (q - 0.131) * 0.22, Math.cos(t) * q * 1.13 - 0.008, 0.0048, 0.0062, 0.0048, 6, 4, [0.004, 0.004, 0.004], MAT_LEATHER);
+    }
+    if (glow) b.addBox(s * 0.040, 0.182, 0.118, 0.026, 0.007, 0.012, glow, MAT_EMISSIVE);
   }
-  return { cape: bCape.build(gl), capeHem: bHem.build(gl) };
+  b.addSculpt(0, 0, -0.012, [[0.121, -0.055], [0.120, -0.015], [0.119, 0.020], [0.116, 0.060]], 28, 6, [0.46, 0.47, 0.50], MAT_MAIL, 1.0, 1.02, (a, v) => 1 + 0.02 * Math.sin(a * 9) * (1 - v), 0.006);
+}
+
+const front = (a) => wrapAngle(a - PI * 0.5), rear = (a) => wrapAngle(a + PI * 0.5);
+// Limb plate: raised medial ridge, muscle swell at the back, hewn facets for the colossus, rolled lower and upper edges
+function limb(b, prof, col, mat, sx, sz, ridge, swell, sv, edge) {
+  const g = mat === MAT_CREATURE;
+  b.addSculpt(0, 0, 0, prof, g ? 28 : 26, 12, col, mat, sx, sz, (a, v) => 1 + ridge * bell(front(a), 0.22) + swell * bell(rear(a), 0.95) * bell(v - sv, 0.30)
+    + (g ? 0.10 * Math.abs(Math.sin(a * 3.5 + v * 2.0)) + 0.05 * Math.sin(v * 17 + a * 2) : 0));
+  if (edge) for (const p of [prof[0], prof[prof.length - 1]]) b.addSculpt(0, p[1], 0, [[p[0] * 1.01, -0.006], [p[0] * 1.075, 0], [p[0] * 1.01, 0.006]], 24, 4, edge, MAT_METAL, sx, sz, (a) => 1 + ridge * bell(front(a), 0.22));
+}
+
+// Gothic cuirass: peascod keel, fluted breast, hollow spine, roped neck and arm edges
+function buildCuirass(b, prof, col, trim, mat, sx, sz) {
+  b.addSculpt(0, 0, 0, prof, 48, 22, col, mat, sx, sz, (a, v) => {
+    const f = wrapAngle(a - PI * 0.5), k = wrapAngle(a + PI * 0.5);
+    return 1 + 0.10 * bell(f, 0.17) * smoothstep(0.02, 0.35, v) * smoothstep(0.95, 0.55, v)
+      + 0.014 * Math.cos(f * 21) * smoothstep(1.05, 0.7, Math.abs(f)) * smoothstep(0.38, 0.5, v) * smoothstep(0.86, 0.72, v)
+      - 0.06 * bell(k, 0.20) * smoothstep(0.9, 0.5, v);
+  });
+  const wst = prof[1][0];
+  // Overlapping plackart with a pointed upper edge
+  b.addShell((u, v) => {
+    const t = (u - 0.5) * 3.0, a = PI * 0.5 - t, top = 0.20 + 0.11 * bell(t, 0.5), y = lerp(0.045, top, v);
+    const r = wst * (1.055 + 0.9 * y * y * 3) * (1 + 0.10 * bell(t, 0.17) * smoothstep(0.0, 0.2, y));
+    return [Math.cos(a) * r * sx, y, Math.sin(a) * r * sz];
+  }, 30, 8, col, mat, 0.006);
+  // Gorget: three lames seated on the chest, rolled rim around the throat
+  for (const q of [[0.212, 0.478, 0.170, 0.550], [0.180, 0.530, 0.146, 0.590], [0.153, 0.575, 0.137, 0.642]]) b.addSculpt(0, 0, 0, [[q[0] + 0.004, q[1] - 0.004], [q[0], q[1] + 0.006], [(q[0] + q[2]) * 0.485, (q[1] + q[3]) / 2], [q[2], q[3]]], 36, 6, col, mat, 1.02, 0.90, (a, v) => 1 + 0.05 * bell(wrapAngle(a - PI * 0.5), 0.2) * (1 - v), 0.005);
+  b.addSculpt(0, 0, 0, [[0.137, 0.636], [0.145, 0.645], [0.137, 0.654]], 32, 4, trim, MAT_METAL, 1.02, 0.90);
 }
 
 function buildArmUpper(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, heavy, style) {
   const b = createMeshBuilder();
   const s = side;
   const arcC = s > 0 ? 0 : PI;
-  const sc = heavy ? 1.08 : (style === 'wraith' ? 0.92 : 1.0);
+  const sc = heavy ? 1.08 : (style === 'wraith' ? 0.92 : 1.0), ac = sc * (heavy ? 0.92 : 0.80);
   const jointCol = style === 'archer' ? darkCol : mailCol;
-  const jointMat = style === 'archer' ? MAT_FABRIC : MAT_CREATURE;
+  const jointMat = style === 'archer' ? MAT_FABRIC : MAT_MAIL;
 
   // Recessed sealed shoulder ball (tucked cleanly inside pauldron), continuous arming sleeve & sealed elbow ball
-  b.addSphere(-s * 0.016, 0.012, 0, 0.088 * sc, 0.088 * sc, 0.088 * sc, 10, 6, jointCol, jointMat);
-  b.addCylinder(0, -0.385, 0, 0.076 * sc, 0.088 * sc, 0.405, 12, jointCol, jointMat);
-  b.addSphere(0, -0.32, 0.004, 0.090 * sc, 0.090 * sc, 0.090 * sc, 10, 6, jointCol, jointMat);
+  b.addSphere(-s * 0.016, 0.012, 0, 0.088 * ac, 0.088 * ac, 0.088 * ac, 10, 6, jointCol, jointMat);
+  b.addCylinder(0, -0.385, 0, 0.066 * ac, 0.080 * ac, 0.405, 12, jointCol, jointMat);
+  b.addSphere(0, -0.32, 0.004, 0.080 * ac, 0.080 * ac, 0.080 * ac, 10, 6, jointCol, jointMat);
 
+  if (style === 'mage') {
+    // Full gathered sleeve instead of plate
+    b.addSculpt(0, 0, 0, [[0.080, -0.345], [0.092, -0.27], [0.092, -0.14], [0.104, -0.03], [0.096, 0.050], [0.050, 0.095], [0.004, 0.106]], 34, 16, plateCol, MAT_FABRIC, 0.94, 0.98,
+      (a, v) => 1 + 0.045 * Math.sin(a * 6 + v * 7) * bell(v - 0.2, 0.4) + 0.03 * Math.sin(v * 31 + a) * bell(v - 0.25, 0.2));
+    b.addLathe(0, -0.115, 0, [[0.096, 0], [0.100, 0.008], [0.096, 0.016]], 26, trimCol, MAT_METAL, 0.95, 0.99);
+    return b.build(gl);
+  }
   if (style === 'wraith') {
     // Enlarged 3-lame curved Gothic dread-pauldrons sealing shoulder completely in all combat angles
     b.addSphere(-s * 0.010, 0.018, 0, 0.114 * sc, 0.106 * sc, 0.106 * sc, 12, 6, darkCol, bodyMat);
     b.addOpenLathe(s * 0.004, -0.020, 0, [
-      [0.132 * sc, 0.0], [0.138 * sc, 0.052], [0.114 * sc, 0.110], [0.062 * sc, 0.145]
-    ], 14, arcC - PI * 0.80, PI * 1.60, plateCol, bodyMat, 0.94, 0.98, 0.014);
+      [0.132 * sc, 0.0], [0.138 * sc, 0.052], [0.114 * sc, 0.110], [0.062 * sc, 0.145], [0.016, 0.157]
+    ], 22, arcC - PI, TAU, plateCol, bodyMat, 0.94, 0.98, 0.014);
     b.addOpenLathe(s * 0.005, -0.082, 0, [
       [0.118 * sc, 0.0], [0.124 * sc, 0.062]
     ], 14, arcC - PI * 0.74, PI * 1.48, darkCol, bodyMat, 0.94, 0.96, 0.012);
@@ -60,8 +130,8 @@ function buildArmUpper(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, h
     // Massive curved 3-lame layered bastion dome pauldrons (ZERO boxy slabs!)
     b.addSphere(-s * 0.008, 0.020, 0, 0.132 * sc, 0.126 * sc, 0.126 * sc, 12, 6, darkCol, bodyMat);
     b.addOpenLathe(s * 0.006, -0.025, 0, [
-      [0.162 * sc, 0.0], [0.170 * sc, 0.064], [0.146 * sc, 0.132], [0.088 * sc, 0.176]
-    ], 14, arcC - PI * 0.78, PI * 1.56, plateCol, bodyMat, 0.96, 1.02, 0.018);
+      [0.162 * sc, 0.0], [0.170 * sc, 0.064], [0.146 * sc, 0.132], [0.088 * sc, 0.176], [0.018, 0.196]
+    ], 22, arcC - PI, TAU, plateCol, bodyMat, 0.96, 1.02, 0.018);
     b.addOpenLathe(s * 0.006, -0.098, 0, [
       [0.146 * sc, 0.0], [0.154 * sc, 0.072]
     ], 14, arcC - PI * 0.72, PI * 1.44, darkCol, bodyMat, 0.96, 1.00, 0.016);
@@ -72,47 +142,45 @@ function buildArmUpper(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, h
       [0.166 * sc, 0.0], [0.168 * sc, 0.020]
     ], 14, arcC - PI * 0.74, PI * 1.48, trimCol, MAT_METAL, 0.96, 1.02, 0.010);
   } else {
-    // Full-wrap 14-seg Gothic laminated pauldrons (completely encloses shoulder from rear/3-4 angles!)
-    b.addOpenLathe(s * 0.004, -0.025, 0, [
-      [0.124, 0.0], [0.128, 0.048], [0.108, 0.104], [0.060, 0.138]
-    ], 14, arcC - PI * 0.78, PI * 1.56, plateCol, bodyMat, 0.90, 0.96, 0.014);
-    b.addOpenLathe(s * 0.004, -0.085, 0, [
-      [0.110, 0.0], [0.116, 0.062]
-    ], 14, arcC - PI * 0.72, PI * 1.44, darkCol, bodyMat, 0.90, 0.94, 0.012);
-    b.addOpenLathe(s * 0.004, -0.136, 0, [
-      [0.100, 0.0], [0.106, 0.054]
-    ], 14, arcC - PI * 0.68, PI * 1.36, plateCol, bodyMat, 0.90, 0.92, 0.012);
-    b.addOpenLathe(s * 0.004, -0.140, 0, [
-      [0.103, 0.0], [0.105, 0.014]
-    ], 12, arcC - PI * 0.68, PI * 1.36, trimCol, MAT_METAL, 0.90, 0.92, 0.008);
+    // Pauldron of five close lames stepping down the arm, each with a turned lower edge
+    for (let k = 4; k >= 0; k--) {
+      const y = 0.040 - k * 0.046, r = [0.108, 0.114, 0.110, 0.101, 0.092][k];
+      b.addSculpt(-s * 0.016, 0, 0, k ? [[r + 0.006, y - 0.034], [r + 0.009, y - 0.028], [r + 0.001, y - 0.018], [r - 0.012, y + 0.028]] : [[r + 0.007, y - 0.034], [r + 0.009, y - 0.028], [r, y - 0.016], [r - 0.006, y + 0.024], [r * 0.66, y + 0.062], [0.002, y + 0.076]],
+        32, k ? 5 : 10, k & 1 ? darkCol : plateCol, bodyMat, 0.92, 0.98, (a, v) => 1 + 0.07 * bell(wrapAngle(a - arcC), 0.22) * (k ? 1 : 1 - v), 0.005);
+    }
+    b.addSculpt(-s * 0.016, 0, 0, [[0.110, 0.004], [0.121, 0.010], [0.112, 0.016]], 32, 4, trimCol, MAT_METAL, 0.92, 0.98, (a) => 1 + 0.07 * bell(wrapAngle(a - arcC), 0.22));
   }
 
-  // Smooth rerebrace upper-arm plate & wide overlapping Gothic elbow couter (ZERO elbow gaps!)
-  b.addLathe(0, -0.325, 0, [[0.084 * sc, 0.0], [0.088 * sc, 0.11], [0.092 * sc, 0.20]], 14, plateCol, bodyMat, 0.96, 1.0);
-  b.addLathe(0, -0.362, 0, [[0.088 * sc, 0.0], [0.098 * sc, 0.042], [0.088 * sc, 0.084]], 14, darkCol, bodyMat, 1.0, 1.02);
-  b.addTaperBox(s * 0.082 * sc, -0.345, -0.006, 0.024, 0.086, 0.010, 0.046, 0.066, trimCol, MAT_METAL);
+  limb(b, [[0.080 * ac, -0.262], [0.092 * ac, -0.20], [0.098 * ac, -0.13]], plateCol, bodyMat, 0.96, 1.0, 0.05, 0.06, 0.6, trimCol);
+  // Domed couter with a small side disc guarding the inside of the elbow
+  b.addSculpt(0, 0, -0.004, [[0.070 * ac, -0.374], [0.096 * ac, -0.345], [0.104 * ac, -0.318], [0.094 * ac, -0.290], [0.070 * ac, -0.264]], 22, 10, plateCol, bodyMat, 1, 1.02, (a) => 1 + 0.16 * bell(rear(a), 0.35));
+  b.addSphere(s * 0.090 * ac, -0.318, 0, 0.016, 0.050, 0.050, 14, 8, plateCol, bodyMat);
+  b.addSphere(s * 0.106 * ac, -0.318, 0, 0.008, 0.016, 0.016, 8, 6, trimCol, MAT_METAL);
   return b.build(gl);
 }
 
 function buildArmFore(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, heavy, style) {
   const b = createMeshBuilder();
   const s = side;
-  const sc = heavy ? 1.08 : (style === 'wraith' ? 0.92 : 1.0);
+  const sc = heavy ? 1.08 : (style === 'wraith' ? 0.92 : 1.0), ac = sc * (heavy ? 0.92 : 0.80);
 
   // Extended arming sleeve top (+0.075) & closed 16-seg Hourglass Vambrace (+0.042, ZERO elbow or wrist seams!)
-  b.addCylinder(0, -0.315, 0, 0.068 * sc, 0.084 * sc, 0.390, 12, mailCol, MAT_CREATURE);
-  b.addLathe(0, -0.295, 0, [
-    [0.070 * sc, 0.0], [0.078 * sc, 0.095], [0.090 * sc, 0.225], [0.094 * sc, 0.335]
-  ], 16, plateCol, bodyMat);
-  b.addLathe(0, -0.295, 0, [[0.076 * sc, 0.0], [0.082 * sc, 0.032]], 14, trimCol, MAT_METAL);
+  b.addCylinder(0, -0.315, 0, 0.058 * ac, 0.074 * ac, 0.390, 12, mailCol, MAT_MAIL);
+  limb(b, [[0.066 * ac, -0.290], [0.070 * ac, -0.235], [0.086 * ac, -0.130], [0.090 * ac, -0.060], [0.084 * ac, 0.005]], plateCol, bodyMat, 1.0, 0.96, 0.06, 0.05, 0.7, trimCol);
+  for (const y of [-0.21, -0.09]) b.addLathe(0, y, 0, [[0.080 * ac + (y > -0.1 ? 0.012 : 0), 0], [0.082 * ac + (y > -0.1 ? 0.012 : 0), 0.020]], 18, [0.14, 0.09, 0.06], MAT_LEATHER, 1.03, 1.0);
 
+  if (style === 'mage') {
+    // Tapered sleeve turned back above the wrist, so the gloved hand stays in sight
+    b.addSculpt(0, 0, -0.006, [[0.106, -0.235], [0.098, -0.18], [0.088, -0.09], [0.090, 0.03]], 34, 12, plateCol, MAT_FABRIC, 0.94, 1.06, (a, v) => 1 + 0.07 * Math.sin(a * 5 + v * 5) * (1 - v) + 0.03 * Math.sin(v * 24 + a), 0.008);
+    b.addSculpt(0, 0, -0.006, [[0.110, -0.240], [0.108, -0.205]], 34, 2, trimCol, MAT_FABRIC, 0.95, 1.07, (a) => 1 + 0.07 * Math.sin(a * 5), 0.010);
+  }
   if (style === 'archer' && s > 0) {
     // Reinforced strapped leather archery shooting bracer along left bow-arm forearm
-    b.addLathe(0, -0.255, 0, [[0.078, 0], [0.088, 0.11], [0.095, 0.21]], 14, [0.28, 0.17, 0.10], MAT_WOOD);
-    b.addLathe(0, -0.225, 0, [[0.086, 0], [0.088, 0.020]], 12, darkCol, MAT_WOOD);
-    b.addLathe(0, -0.115, 0, [[0.096, 0], [0.098, 0.020]], 12, darkCol, MAT_WOOD);
-    b.addBox(0.088, -0.215, 0.01, 0.014, 0.020, 0.020, trimCol, MAT_METAL);
-    b.addBox(0.098, -0.105, 0.01, 0.014, 0.020, 0.020, trimCol, MAT_METAL);
+    b.addLathe(0, -0.255, 0, [[0.064, 0], [0.078, 0.11], [0.082, 0.21]], 22, [0.28, 0.17, 0.10], MAT_LEATHER);
+    b.addLathe(0, -0.225, 0, [[0.070, 0], [0.071, 0.016]], 22, darkCol, MAT_LEATHER);
+    b.addLathe(0, -0.115, 0, [[0.083, 0], [0.084, 0.016]], 22, darkCol, MAT_LEATHER);
+    b.addBox(0.070, -0.217, 0.01, 0.010, 0.020, 0.020, trimCol, MAT_METAL);
+    b.addBox(0.083, -0.107, 0.01, 0.010, 0.020, 0.020, trimCol, MAT_METAL);
   }
 
   // Articulated Plated Gothic Gauntlet Fist (flared wrist cuff, metacarpal plate, knuckle ridge & armored fingers)
@@ -132,43 +200,45 @@ function buildArmFore(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, he
 function buildLegUpper(gl, side, plateCol, darkCol, trimCol, mailCol, bodyMat, heavy) {
   const b = createMeshBuilder();
   const s = side;
-  const sc = heavy ? 1.08 : 1.0;
+  const sc = heavy ? 1.02 : 0.88;
 
   // Smooth 16-seg athletic cuisse with sealed inner thigh & rounded overlapping knee poleyn
   b.addLathe(0, -0.495, 0, [
-    [0.086 * sc, 0.0], [0.098 * sc, 0.17], [0.114 * sc, 0.35], [0.120 * sc, 0.49], [0.112 * sc, 0.55]
-  ], 16, mailCol, MAT_CREATURE, 0.94, 0.98);
-  b.addLathe(0, -0.46, 0, [
-    [0.090 * sc, 0.0], [0.104 * sc, 0.19], [0.114 * sc, 0.37]
-  ], 16, plateCol, bodyMat, 0.96, 0.98);
-
-  // Enclosed smooth knee poleyn cap + subtle side fan wing (ZERO jagged knee notch!)
-  b.addLathe(0, -0.515, 0.006, [
-    [0.090 * sc, 0.0], [0.104 * sc, 0.044], [0.092 * sc, 0.088]
-  ], 14, plateCol, bodyMat, 0.98, 1.04);
-  b.addTaperBox(s * 0.088 * sc, -0.506, 0.012, 0.022, 0.086, 0.012, 0.048, 0.068, darkCol, bodyMat);
+    [0.076 * sc, 0.0], [0.086 * sc, 0.17], [0.102 * sc, 0.35], [0.112 * sc, 0.49], [0.106 * sc, 0.55]
+  ], 16, mailCol, MAT_MAIL, 0.94, 0.98);
+  b.addSphere(0, -0.02, 0, 0.122 * sc, 0.120 * sc, 0.122 * sc, 16, 10, mailCol, bodyMat === MAT_LEATHER ? MAT_FABRIC : MAT_MAIL);
+  limb(b, [[0.086 * sc, -0.425], [0.098 * sc, -0.32], [0.112 * sc, -0.18], [0.116 * sc, -0.09]], plateCol, bodyMat, 0.96, 0.98, 0.07, 0.03, 0.6, trimCol);
+  // Poleyn: keeled dome over the knee with an articulated lame above and below, and a side disc
+  b.addSculpt(0, 0, 0.004, [[0.080 * sc, -0.545], [0.094 * sc, -0.515], [0.108 * sc, -0.475], [0.100 * sc, -0.430], [0.088 * sc, -0.398]], 26, 12, plateCol, bodyMat, 0.98, 1.04, (a, v) => 1 + 0.13 * bell(front(a), 0.45) * bell(v - 0.5, 0.35) + 0.05 * bell(front(a), 0.12));
+  for (const y of [-0.535, -0.412]) b.addLathe(0, y - 0.012, 0.004, [[0.098 * sc, 0], [0.101 * sc, 0.024]], 22, darkCol, bodyMat, 0.98, 1.10);
+  b.addSphere(s * 0.104 * sc, -0.472, -0.006, 0.016, 0.052, 0.052, 14, 8, plateCol, bodyMat);
+  b.addSphere(s * 0.120 * sc, -0.472, -0.006, 0.008, 0.016, 0.016, 8, 6, trimCol, MAT_METAL);
   return b.build(gl);
 }
 
 function buildLegLower(gl, plateCol, darkCol, trimCol, bodyMat, heavy) {
   const b = createMeshBuilder();
-  const sc = heavy ? 1.08 : 1.0;
+  const sc = heavy ? 1.02 : 0.88;
 
-  // Smooth 16-seg anatomical greave extending continuously into flared steel ankle cuff & rounded Gothic sabaton (ZERO skinny ankle pegs!)
-  b.addLathe(0, -0.492, 0, [
-    [0.080 * sc, 0.0], [0.076 * sc, 0.05], [0.082 * sc, 0.16], [0.104 * sc, 0.33], [0.094 * sc, 0.495]
-  ], 16, plateCol, bodyMat, 0.96, 1.08);
-  // Sculpted steel ankle cuff collar & heel guard bridging smoothly into sabaton
-  b.addLathe(0, -0.518, -0.004, [
-    [0.082 * sc, 0.0], [0.086 * sc, 0.032], [0.078 * sc, 0.064]
-  ], 14, darkCol, bodyMat, 0.98, 1.12);
+  // Greave: sharp shin ridge in front, calf swelling behind, narrow ankle
+  b.addSphere(0, 0, 0, 0.084 * sc, 0.084 * sc, 0.084 * sc, 14, 8, darkCol, MAT_LEATHER);
+  limb(b, [[0.074 * sc, -0.452], [0.064 * sc, -0.395], [0.072 * sc, -0.29], [0.084 * sc, -0.17], [0.086 * sc, -0.05], [0.070 * sc, 0.03]], plateCol, bodyMat, 0.98, 1.06, 0.10, 0.24, 0.72, trimCol);
+  for (const y of [-0.34, -0.11]) b.addLathe(0, y, -0.004, [[(y > -0.2 ? 0.094 : 0.074) * sc, 0], [(y > -0.2 ? 0.095 : 0.076) * sc, 0.018]], 18, [0.14, 0.09, 0.06], MAT_LEATHER, 1.02, 1.12);
+  return b.build(gl);
+}
+
+// Sabaton with its origin at the ankle joint, so the foot can roll and stay flat on the flagstones
+function buildFoot(gl, plateCol, darkCol, bodyMat, heavy) {
+  const b = createMeshBuilder();
+  const sc = heavy ? 1.45 : 0.98;
   // Sleek tapered dark leather sole & curved articulated Gothic sabaton shell
-  b.addTaperBox(0, -0.526, 0.068, 0.114 * sc, 0.285, 0.102 * sc, 0.255, 0.024, [0.10, 0.08, 0.07], MAT_WOOD);
-  // Rounded instep dome & 3 sleek tapered overlapping steel lames flowing into dark-steel toe cap
-  b.addSphere(0, -0.482, 0.036, 0.072 * sc, 0.046, 0.082, 12, 6, plateCol, bodyMat);
-  b.addSphere(0, -0.494, 0.098, 0.064 * sc, 0.036, 0.072, 12, 6, darkCol, bodyMat);
-  b.addSphere(0, -0.502, 0.154, 0.054 * sc, 0.028, 0.062, 12, 6, plateCol, bodyMat);
-  b.addSphere(0, -0.508, 0.200, 0.042 * sc, 0.021, 0.050, 10, 5, darkCol, bodyMat);
+  b.addTaperBox(0, -0.086, 0.068, 0.116 * sc, 0.292, 0.112 * sc, 0.280, 0.022, [0.10, 0.08, 0.07], MAT_LEATHER);
+  // One closed boot with a flat tread: articulated lames over the instep, blunt toe, heel cup rising to the ankle
+  b.addShell((u, v) => {
+    const a = u * TAU, z = lerp(0.236, -0.074, v), f = (z + 0.074) / 0.31, s = Math.sin(a), lame = f > 0.35 ? 0.05 * ((v * 9) % 1) : 0;
+    const w = (0.050 + 0.016 * bell(f - 0.62, 0.25) - 0.004 * f) * sc * Math.pow(Math.max(1 - Math.pow(Math.abs(f * 2 - 1), 7), 0), 0.5), h = (heavy ? 1.25 : 1) * lerp(0.118, 0.040, smoothstep(0.12, 0.85, f)) * Math.pow(Math.max(1 - Math.pow(Math.abs(f * 2 - 1), 9), 0), 0.5);
+    return [Math.cos(a) * w * (1 + lame), -0.088 + (s > 0 ? Math.pow(s, 0.75) * h * (1 + lame) : 0), z];
+  }, 24, 36, plateCol, bodyMat);
   return b.build(gl);
 }
 
@@ -176,10 +246,8 @@ function buildClosedPelvisAndMantle(bTorso, plateCol, darkCol, trimCol, clothCol
   // Recessed inner chainmail pelvis/groin core (strictly narrower than faulds so ZERO z-fighting zigzag!)
   bTorso.addLathe(0, -0.175, 0, [
     [0.108, 0.0], [0.144, 0.075], [0.154, 0.165], [0.150, 0.215]
-  ], 18, mailCol, MAT_CREATURE, 1.02, 0.74);
-  for (const s of [-1, 1]) {
-    bTorso.addSphere(s * 0.130, -0.028, 0, 0.092, 0.096, 0.090, 10, 6, mailCol, MAT_CREATURE);
-  }
+  ], 18, mailCol, MAT_MAIL, 1.02, 0.74);
+  bTorso.addSphere(0, -0.105, 0, 0.212, 0.112, 0.156, 18, 8, mailCol, MAT_MAIL);
   if (tattered) {
     // Full armored Gothic waist-to-pelvis faulds + smooth curved dark-iron hip tassets for Valkor (ZERO gap, ZERO floating plank!)
     bTorso.addLathe(0, -0.035, 0, [[0.184, 0.0], [0.174, 0.075]], 18, darkCol, bodyMat, 1.04, 0.76);
@@ -196,14 +264,14 @@ function buildClosedPelvisAndMantle(bTorso, plateCol, darkCol, trimCol, clothCol
     // Flared side hip tasset plates curving cleanly outside upper thighs (ZERO side-thigh clipping!)
     for (const s of [-1, 1]) {
       const a0 = s > 0 ? -0.58 : PI - 0.58;
-      bTorso.addOpenLathe(0, -0.225, 0, [
-        [0.238, 0.0], [0.232, 0.06], [0.222, 0.118]
-      ], 8, a0, 1.16, darkCol, bodyMat, 1.08, 0.82, 0.010);
+      bTorso.addOpenLathe(0, -0.180, 0, [
+        [0.234, 0.0], [0.230, 0.04], [0.222, 0.075]
+      ], 8, a0, 1.16, plateCol, bodyMat, 1.08, 0.82, 0.010);
     }
     // Smooth bordered front & rear cloth tabard cleanly forward of faulds
-    bTorso.addTaperBox(0, -0.265, 0.168, 0.145, 0.016, 0.118, 0.016, 0.22, clothCol, MAT_FABRIC);
-    bTorso.addBox(0, -0.248, 0.176, 0.145, 0.020, 0.010, trimCol, MAT_METAL);
-    bTorso.addTaperBox(0, -0.245, -0.162, 0.175, 0.016, 0.135, 0.016, 0.20, darkCloth, MAT_FABRIC);
+    bTorso.addTaperBox(0, -0.225, 0.168, 0.145, 0.016, 0.118, 0.016, 0.18, clothCol, MAT_FABRIC);
+    bTorso.addBox(0, -0.208, 0.176, 0.145, 0.020, 0.010, trimCol, MAT_METAL);
+    bTorso.addTaperBox(0, -0.205, -0.162, 0.175, 0.016, 0.135, 0.016, 0.16, darkCloth, MAT_FABRIC);
   }
   // Rear nape cape collar strictly behind torso (z = -0.055, NEVER pokes through chest!)
   bTorso.addOpenLathe(0, 0.50, -0.055, [
@@ -220,10 +288,10 @@ const CLASSES = {
 const WEAPONS = {
   // Guerreiro (5)
   sword_1h:      { id:'sword_1h',      cls:'warrior', kind:'melee', grip:'1h',    elem:'phys',      name:'Espada Longa',       desc:'Equilibrada com escudo completo',            canBlock:true,  canParry:true,  dmg:22, heavyDmg:42, post:18, dur:0.44, heavyDur:0.68, range:2.55, spCost:15, heavySp:28 },
-  greatsword_2h: { id:'greatsword_2h', cls:'warrior', kind:'melee', grip:'2h',    elem:'phys',      name:'Espada Grande 2M',   desc:'Dano massivo, longo alcance, SEM defesa',    canBlock:false, canParry:false, dmg:38, heavyDmg:68, post:38, dur:0.66, heavyDur:0.92, range:3.25, spCost:22, heavySp:36 },
+  greatsword_2h: { id:'greatsword_2h', cls:'warrior', kind:'melee', grip:'2h',    elem:'phys',      name:'Espada Grande',   desc:'Dano enorme e longo alcance, sem defesa',    canBlock:false, canParry:false, dmg:38, heavyDmg:68, post:38, dur:0.66, heavyDur:0.92, range:3.25, spCost:22, heavySp:36 },
   dual_swords:   { id:'dual_swords',   cls:'warrior', kind:'melee', grip:'dual',  elem:'phys',      name:'Duas Espadas',       desc:'Cortes muito rápidos, aparo ágil',           canBlock:false, canParry:true,  dmg:16, heavyDmg:34, post:14, dur:0.28, heavyDur:0.46, range:2.35, spCost:10, heavySp:20 },
-  mace_1h:       { id:'mace_1h',       cls:'warrior', kind:'melee', grip:'1h',    elem:'phys',      name:'Clava 1M',           desc:'Quebra postura rápida + uso de escudo',     canBlock:true,  canParry:true,  dmg:25, heavyDmg:48, post:34, dur:0.50, heavyDur:0.74, range:2.40, spCost:16, heavySp:28 },
-  giant_mace_2h: { id:'giant_mace_2h', cls:'warrior', kind:'melee', grip:'2h',    elem:'phys',      name:'Maça Gigante 2M',    desc:'Onda sísmica esmagadora, SEM defesa',       canBlock:false, canParry:false, dmg:44, heavyDmg:78, post:52, dur:0.76, heavyDur:1.02, range:3.15, spCost:26, heavySp:40, shockwave:true },
+  mace_1h:       { id:'mace_1h',       cls:'warrior', kind:'melee', grip:'1h',    elem:'phys',      name:'Clava de Ferro',           desc:'Quebra a postura sem abrir mão do escudo',     canBlock:true,  canParry:true,  dmg:25, heavyDmg:48, post:34, dur:0.50, heavyDur:0.74, range:2.40, spCost:16, heavySp:28 },
+  giant_mace_2h: { id:'giant_mace_2h', cls:'warrior', kind:'melee', grip:'2h',    elem:'phys',      name:'Maça Gigante',    desc:'Cada golpe abala o chão, sem defesa',       canBlock:false, canParry:false, dmg:44, heavyDmg:78, post:52, dur:0.76, heavyDur:1.02, range:3.15, spCost:26, heavySp:40, shockwave:true },
   // Mago (4)
   staff_fire:      { id:'staff_fire',      cls:'mage', kind:'magic', grip:'staff', elem:'fire',      name:'Cajado de Fogo',    desc:'Esferas flamejantes de alto dano',           canBlock:false, canParry:false, dmg:34, heavyDmg:58, post:20, dur:0.46, heavyDur:0.72, projSpd:18.5, spCost:14, heavySp:24, col:[1.0, 0.42, 0.12] },
   staff_ice:       { id:'staff_ice',       cls:'mage', kind:'magic', grip:'staff', elem:'ice',       name:'Cajado de Gelo',    desc:'Congela o inimigo em cristal após 3 golpes', canBlock:false, canParry:false, dmg:22, heavyDmg:38, post:18, dur:0.46, heavyDur:0.70, projSpd:17.5, spCost:13, heavySp:22, freezeHits:3, col:[0.42, 0.88, 1.0] },
@@ -234,85 +302,49 @@ const WEAPONS = {
   bow_fast:      { id:'bow_fast',      cls:'archer', kind:'bow', grip:'bow', elem:'phys',      name:'Arco Veloz',    desc:'Disparos contínuos de cadência alta',        canBlock:false, canParry:false, dmg:19, heavyDmg:33, post:13, dur:0.34, heavyDur:0.54, projSpd:30.0, spCost:8,  heavySp:15, span:1.22, col:[0.96, 0.88, 0.62] },
   bow_great:     { id:'bow_great',     cls:'archer', kind:'bow', grip:'bow', elem:'phys',      name:'Arco Gigante',  desc:'Flechas pesadas de altíssimo impacto',       canBlock:false, canParry:false, dmg:40, heavyDmg:72, post:42, dur:0.80, heavyDur:1.05, projSpd:28.0, spCost:18, heavySp:30, span:1.74, col:[1.0, 0.72, 0.28] },
   bow_magic:     { id:'bow_magic',     cls:'archer', kind:'bow', grip:'bow', elem:'magic',     name:'Arco Mágico',   desc:'Flechas arcanas que causam lentidão',        canBlock:false, canParry:false, dmg:22, heavyDmg:38, post:17, dur:0.50, heavyDur:0.74, projSpd:26.0, spCost:12, heavySp:21, span:1.40, slowDur:3.4, col:[0.38, 0.78, 1.0] },
-  bow_lightning: { id:'bow_lightning', cls:'archer', kind:'bow', grip:'bow', elem:'lightning', name:'Arco Elétrico', desc:'Menos dano, mais rápido que o comum + micro-stun', canBlock:false, canParry:false, dmg:14, heavyDmg:25, post:12, dur:0.27, heavyDur:0.44, projSpd:34.0, spCost:7, heavySp:14, span:1.26, microStun:0.16, col:[0.82, 0.74, 1.0] },
+  bow_lightning: { id:'bow_lightning', cls:'archer', kind:'bow', grip:'bow', elem:'lightning', name:'Arco Elétrico', desc:'Fraco e muito rápido; cada flecha atordoa', canBlock:false, canParry:false, dmg:14, heavyDmg:25, post:12, dur:0.27, heavyDur:0.44, projSpd:34.0, spCost:7, heavySp:14, span:1.26, microStun:0.16, col:[0.82, 0.74, 1.0] },
   bow_vine:      { id:'bow_vine',      cls:'archer', kind:'bow', grip:'bow', elem:'vine',      name:'Arco de Vinhas',desc:'Após alguns acertos, prende o inimigo em vinhas', canBlock:false, canParry:false, dmg:19, heavyDmg:34, post:18, dur:0.48, heavyDur:0.72, projSpd:24.5, spCost:11, heavySp:20, span:1.46, vineHits:3, col:[0.32, 0.88, 0.36] }
 };
 
 function createHeroMeshes(gl) {
   const steel = [0.54, 0.58, 0.65];
   const darkSteel = [0.22, 0.24, 0.29];
-  const chainmail = [0.12, 0.13, 0.16];
+  const chainmail = [0.46, 0.47, 0.50];
   const gold = [0.76, 0.58, 0.24];
   const crimson = [0.46, 0.08, 0.09];
   const darkCrimson = [0.27, 0.045, 0.055];
   const leather = [0.22, 0.14, 0.10];
   const navy = [0.11, 0.18, 0.34];
 
-  // --- 1. WARRIOR BODY (20-seg Sculpted Gothic Plackart Cuirass, Beveled Gorget & Recessed Visor Helm) ---
+  // --- 1. WARRIOR BODY ---
   const bTorso = createMeshBuilder();
-  bTorso.addLathe(0, -0.01, 0, [
-    [0.164, 0.00], [0.156, 0.09], [0.174, 0.18], [0.182, 0.21], [0.174, 0.22],
-    [0.216, 0.34], [0.252, 0.46], [0.232, 0.54], [0.174, 0.60], [0.128, 0.64], [0.110, 0.69]
-  ], 20, steel, MAT_METAL, 1.04, 0.68);
-  // Subtle sculpted Gothic plackart waist bevel + beveled gorget flange (ZERO poking chest corners or flat strips!)
-  bTorso.addLathe(0, 0.10, 0, [[0.164, 0.0], [0.182, 0.11], [0.176, 0.14]], 20, darkSteel, MAT_METAL, 1.05, 0.69);
-  bTorso.addLathe(0, 0.495, 0, [[0.208, 0.0], [0.178, 0.065], [0.134, 0.120]], 18, gold, MAT_METAL, 1.03, 0.72);
-  bTorso.addLathe(0, 0.575, 0, [[0.140, 0.0], [0.124, 0.098]], 16, darkSteel, MAT_METAL, 0.96, 0.88);
-  bTorso.addLathe(0, 0.048, 0, [[0.184, 0], [0.184, 0.052]], 18, leather, MAT_WOOD, 1.04, 0.76);
+  buildCuirass(bTorso, [[0.146, -0.01], [0.138, 0.08], [0.158, 0.18], [0.196, 0.29], [0.214, 0.39], [0.206, 0.48], [0.164, 0.555], [0.106, 0.61]], steel, gold, MAT_METAL, 1.08, 0.76);
+  bTorso.addLathe(0, 0.048, 0, [[0.184, 0], [0.184, 0.052]], 18, leather, MAT_LEATHER, 1.04, 0.76);
   bTorso.addBox(0, 0.074, 0.146, 0.064, 0.054, 0.022, gold, MAT_METAL);
   buildClosedPelvisAndMantle(bTorso, steel, darkSteel, gold, crimson, darkCrimson, chainmail, MAT_METAL, false);
 
   const bHead = createMeshBuilder();
-  // Deep recessed black inner visor void + 20-seg sculpted Gothic Sallet/Greathelm
-  bHead.addSphere(0, 0.18, 0.02, 0.096, 0.124, 0.098, 12, 6, [0.006, 0.006, 0.009], MAT_CREATURE);
-  bHead.addLathe(0, 0.01, 0, [
-    [0.100, 0.0], [0.132, 0.07], [0.142, 0.19], [0.126, 0.30], [0.078, 0.365], [0.0, 0.386]
-  ], 20, steel, MAT_METAL, 0.88, 1.14);
-  bHead.addBox(0, 0.368, -0.01, 0.026, 0.048, 0.25, steel, MAT_METAL);
-  bHead.addOpenLathe(0, -0.025, -0.035, [
-    [0.156, 0.0], [0.142, 0.055], [0.130, 0.105]
-  ], 14, -PI * 0.94, PI * 0.88, darkSteel, MAT_METAL, 0.96, 1.12, 0.013);
-  bHead.addOpenLathe(0, -0.068, -0.055, [
-    [0.168, 0.0], [0.156, 0.048]
-  ], 14, -PI * 0.90, PI * 0.80, steel, MAT_METAL, 0.96, 1.12, 0.012);
-  // Deep recessed ocularia slit + projecting Gothic brow peak + sculpted bevor + cheek breather vents
-  bHead.addBox(0, 0.194, 0.126, 0.164, 0.022, 0.048, [0.005, 0.005, 0.008], MAT_CREATURE);
-  bHead.addTaperBox(0, 0.208, 0.128, 0.184, 0.108, 0.136, 0.068, 0.048, steel, MAT_METAL);
-  bHead.addTaperBox(0, 0.042, 0.124, 0.134, 0.092, 0.172, 0.126, 0.136, steel, MAT_METAL);
-  bHead.addTaperBox(0, 0.080, 0.174, 0.030, 0.044, 0.012, 0.020, 0.104, darkSteel, MAT_METAL);
-  for (const s of [-1, 1]) {
-    for (let v = 0; v < 3; v++) {
-      bHead.addBox(s * (0.040 + v * 0.016), 0.105 + v * 0.014, 0.164 - v * 0.008, 0.008, 0.012, 0.016, [0.008, 0.008, 0.012], MAT_CREATURE);
-    }
-  }
-  const pPts = [
-    [0.08, 0.378, 0.024], [0.00, 0.428, 0.062], [-0.11, 0.422, 0.072],
-    [-0.21, 0.352, 0.068], [-0.28, 0.228, 0.055], [-0.31, 0.085, 0.032]
-  ];
-  for (let p = 0; p < pPts.length - 1; p++) {
-    const a = pPts[p], b0 = pPts[p + 1];
-    const col = p < 3 ? crimson : darkCrimson;
-    const hwA = 0.032 * (1 - p * 0.06), hwB = 0.032 * (1 - (p + 1) * 0.06);
-    const iya = a[1] - a[2], iyb = b0[1] - b0[2];
-    bHead.addQuad(-hwA, iya, a[0], -hwB, iyb, b0[0], -hwB * 0.4, b0[1], b0[0], -hwA * 0.4, a[1], a[0], col[0], col[1], col[2], MAT_FABRIC);
-    bHead.addQuad( hwB, iyb, b0[0], hwA, iya, a[0], hwA * 0.4, a[1], a[0], hwB * 0.4, b0[1], b0[0], col[0], col[1], col[2], MAT_FABRIC);
-    bHead.addQuad(-hwA * 0.4, a[1], a[0], -hwB * 0.4, b0[1], b0[0], hwB * 0.4, b0[1], b0[0], hwA * 0.4, a[1], a[0], crimson[0], crimson[1], crimson[2], MAT_FABRIC);
-  }
-  const capeW = buildPleatedCapeMeshes(gl, crimson, darkCrimson, false);
+  buildHelm(bHead, steel, gold, 0.070, null);
+  // Horsehair crest sweeping back from the comb
+  bHead.addShell((u, v) => {
+    const a = u * TAU, t = lerp(-0.25, 2.05, v), r = 0.040 * Math.pow(Math.sin(PI * clamp(v, 0.02, 0.98)), 0.5) * (1 + 0.16 * Math.sin(a * 7 + v * 14)), R = Math.sin(a) * r + 0.014 * Math.sin(v * PI);
+    return [Math.cos(a) * r * 0.55, 0.200 + Math.cos(t) * (0.150 + R), -0.008 - Math.sin(t) * (0.150 + R)];
+  }, 18, 20, crimson, MAT_FABRIC);
   const warriorBody = {
     torso: bTorso.build(gl), head: bHead.build(gl),
-    cape: capeW.cape, capeHem: capeW.capeHem,
+    cape: buildCape(gl, crimson, darkCrimson, false),
     armUR: buildArmUpper(gl, -1, steel, darkSteel, gold, chainmail, MAT_METAL, false, 'knight'),
     armUL: buildArmUpper(gl,  1, steel, darkSteel, gold, chainmail, MAT_METAL, false, 'knight'),
     armFR: buildArmFore(gl, -1, steel, darkSteel, gold, chainmail, MAT_METAL, false),
     armFL: buildArmFore(gl,  1, steel, darkSteel, gold, chainmail, MAT_METAL, false),
     legUR: buildLegUpper(gl, -1, steel, darkSteel, gold, chainmail, MAT_METAL, false),
     legUL: buildLegUpper(gl,  1, steel, darkSteel, gold, chainmail, MAT_METAL, false),
-    legL: buildLegLower(gl, steel, darkSteel, gold, MAT_METAL, false)
+    legL: buildLegLower(gl, steel, darkSteel, gold, MAT_METAL, false),
+    foot: buildFoot(gl, steel, darkSteel, MAT_METAL, false)
   };
 
   // --- 2. MAGE BODY (Layered Arcane Shoulder Mantle, Waist Grimoire & Scroll, Rune Trim & Mystic Hood) ---
-  const indigo = [0.12, 0.16, 0.36], darkIndigo = [0.07, 0.09, 0.22], runeCyan = [0.35, 0.80, 1.0];
+  const indigo = [0.105, 0.125, 0.235], darkIndigo = [0.062, 0.072, 0.140], runeCyan = [0.35, 0.80, 1.0];
   const parchment = [0.76, 0.68, 0.50];
   const mTorso = createMeshBuilder();
   mTorso.addLathe(0, -0.02, 0, [
@@ -322,101 +354,90 @@ function createHeroMeshes(gl) {
   mTorso.addLathe(0, 0.41, 0, [[0.270, 0], [0.246, 0.06], [0.205, 0.125]], 18, darkIndigo, MAT_FABRIC, 1.08, 0.78);
   mTorso.addLathe(0, 0.40, 0, [[0.273, 0], [0.270, 0.018]], 18, gold, MAT_METAL, 1.08, 0.78);
   mTorso.addLathe(0, 0.49, 0, [[0.214, 0], [0.198, 0.072], [0.146, 0.132]], 18, gold, MAT_METAL, 1.02, 0.74);
-  mTorso.addBox(0, 0.42, 0.168, 0.058, 0.058, 0.022, runeCyan, MAT_EMISSIVE);
+  mTorso.addSphere(0, 0.42, 0.205, 0.016, 0.016, 0.010, 12, 6, runeCyan, MAT_EMISSIVE);
+  mTorso.addSphere(0, 0.42, 0.198, 0.027, 0.027, 0.010, 14, 6, gold, MAT_METAL);
   // Leather belt + brass buckle + strapped hip grimoire tome (right) + rolled arcane scroll (left)
-  mTorso.addLathe(0, 0.03, 0, [[0.170, 0], [0.170, 0.056]], 16, leather, MAT_WOOD, 1.04, 0.74);
+  mTorso.addLathe(0, 0.03, 0, [[0.170, 0], [0.170, 0.056]], 16, leather, MAT_LEATHER, 1.04, 0.74);
   mTorso.addBox(0, 0.058, 0.136, 0.054, 0.048, 0.022, gold, MAT_METAL);
   // Spellbook grimoire at right hip
-  mTorso.addRotZBox(-0.202, -0.04, 0.042, 0.056, 0.165, 0.125, -0.18, [0.24, 0.10, 0.08], MAT_WOOD);
+  mTorso.addRotZBox(-0.202, -0.04, 0.042, 0.056, 0.165, 0.125, -0.18, [0.24, 0.10, 0.08], MAT_LEATHER);
   mTorso.addRotZBox(-0.208, -0.04, 0.042, 0.036, 0.150, 0.112, -0.18, parchment, MAT_FABRIC);
-  mTorso.addRotZBox(-0.232, -0.04, 0.042, 0.012, 0.048, 0.048, -0.18, runeCyan, MAT_EMISSIVE);
+  mTorso.addRotZBox(-0.232, -0.04, 0.042, 0.008, 0.026, 0.010, -0.18, runeCyan, MAT_EMISSIVE);
   // Rolled arcane scroll at left hip
   mTorso.addTubeSeg(0.185, -0.01, -0.04, 0.215, -0.08, 0.09, 0.024, 0.024, 8, parchment, MAT_FABRIC);
   mTorso.addSphere(0.185, -0.01, -0.04, 0.026, 0.026, 0.026, 6, 4, gold, MAT_METAL);
   mTorso.addSphere(0.215, -0.08,  0.09, 0.026, 0.026, 0.026, 6, 4, gold, MAT_METAL);
   // Flowing layered indigo lower robe + gold rune trim bands
-  mTorso.addLathe(0, -0.40, 0, [[0.258, 0], [0.218, 0.22], [0.178, 0.40]], 18, darkIndigo, MAT_FABRIC, 1.02, 0.78);
-  mTorso.addLathe(0, -0.39, 0, [[0.260, 0], [0.256, 0.024]], 18, gold, MAT_METAL, 1.02, 0.78);
+  const robe = (a, v) => 1 + 0.055 * Math.sin(a * 10 + v * 2) * (1 - v);
+  mTorso.addSculpt(0, 0, 0, [[0.276, -0.42], [0.240, -0.24], [0.206, -0.10], [0.176, 0.02]], 56, 14, darkIndigo, MAT_FABRIC, 1.02, 0.84, robe, 0.008);
+  mTorso.addSculpt(0, 0, 0, [[0.279, -0.424], [0.277, -0.400]], 56, 2, gold, MAT_FABRIC, 1.02, 0.84, (a) => robe(a, 0), 0.010);
   mTorso.addTaperBox(0, -0.28, 0.168, 0.145, 0.022, 0.102, 0.022, 0.34, indigo, MAT_FABRIC);
   mTorso.addBox(0, -0.20, 0.178, 0.042, 0.24, 0.014, gold, MAT_METAL);
   mTorso.addBox(0, -0.25, 0.182, 0.022, 0.036, 0.012, runeCyan, MAT_EMISSIVE);
   const mHead = createMeshBuilder();
-  mHead.addSphere(0, 0.17, 0.02, 0.105, 0.130, 0.105, 12, 6, [0.008, 0.008, 0.015], MAT_CREATURE);
-  mHead.addOpenLathe(0, -0.02, -0.01, [
-    [0.144, 0], [0.152, 0.16], [0.136, 0.31], [0.068, 0.40], [0.0, 0.47]
-  ], 16, -PI * 1.18, PI * 1.36, indigo, MAT_FABRIC, 0.96, 1.15, 0.016);
-  mHead.addTaperBox(0, 0.39, -0.03, 0.14, 0.14, 0.02, 0.02, 0.26, darkIndigo, MAT_FABRIC);
-  mHead.addBox(-0.040, 0.185, 0.120, 0.028, 0.012, 0.014, runeCyan, MAT_EMISSIVE);
-  mHead.addBox( 0.040, 0.185, 0.120, 0.028, 0.012, 0.014, runeCyan, MAT_EMISSIVE);
-  const capeM = buildPleatedCapeMeshes(gl, indigo, darkIndigo, false);
+  buildHood(mHead, indigo, [0.13, 0.095, 0.065], runeCyan, 0.05);
   const mageBody = {
     torso: mTorso.build(gl), head: mHead.build(gl),
-    cape: capeM.cape, capeHem: capeM.capeHem,
-    armUR: buildArmUpper(gl, -1, indigo, darkIndigo, gold, darkIndigo, MAT_FABRIC, false, 'knight'),
-    armUL: buildArmUpper(gl,  1, indigo, darkIndigo, gold, darkIndigo, MAT_FABRIC, false, 'knight'),
-    armFR: buildArmFore(gl, -1, darkIndigo, leather, gold, chainmail, MAT_WOOD, false),
-    armFL: buildArmFore(gl,  1, darkIndigo, leather, gold, chainmail, MAT_WOOD, false),
-    legUR: buildLegUpper(gl, -1, darkIndigo, leather, gold, chainmail, MAT_WOOD, false),
-    legUL: buildLegUpper(gl,  1, darkIndigo, leather, gold, chainmail, MAT_WOOD, false),
-    legL: buildLegLower(gl, leather, darkSteel, gold, MAT_WOOD, false)
+    cape: buildCape(gl, indigo, darkIndigo, false),
+    armUR: buildArmUpper(gl, -1, indigo, darkIndigo, gold, darkIndigo, MAT_FABRIC, false, 'mage'),
+    armUL: buildArmUpper(gl,  1, indigo, darkIndigo, gold, darkIndigo, MAT_FABRIC, false, 'mage'),
+    armFR: buildArmFore(gl, -1, darkIndigo, leather, gold, chainmail, MAT_LEATHER, false, 'mage'),
+    armFL: buildArmFore(gl,  1, darkIndigo, leather, gold, chainmail, MAT_LEATHER, false, 'mage'),
+    legUR: buildLegUpper(gl, -1, darkIndigo, leather, gold, chainmail, MAT_LEATHER, false),
+    legUL: buildLegUpper(gl,  1, darkIndigo, leather, gold, chainmail, MAT_LEATHER, false),
+    legL: buildLegLower(gl, leather, darkSteel, gold, MAT_LEATHER, false),
+    foot: buildFoot(gl, leather, darkSteel, MAT_LEATHER, false)
   };
 
   // --- 3. ARCHER BODY (Layered Brigandine Leather Vest, Sculpted Hood Cowl, Bracer & Back Quiver) ---
-  const moss = [0.14, 0.26, 0.14], darkMoss = [0.08, 0.15, 0.09], tanLeather = [0.34, 0.22, 0.13];
+  const moss = [0.058, 0.076, 0.050], darkMoss = [0.036, 0.046, 0.034], hose = [0.095, 0.075, 0.058], tanLeather = [0.20, 0.125, 0.075];
   const darkLeather = [0.20, 0.12, 0.08];
   const aTorso = createMeshBuilder();
   aTorso.addLathe(0, -0.01, 0, [
     [0.158, 0.0], [0.150, 0.09], [0.162, 0.20], [0.204, 0.35], [0.228, 0.47], [0.166, 0.60], [0.114, 0.68]
-  ], 18, moss, MAT_FABRIC, 1.02, 0.68);
+  ], 28, moss, MAT_FABRIC, 1.02, 0.78);
   // Layered brigandine leather vest cleanly above belt (ZERO belt z-fighting!) + brass rivets + baldric
   aTorso.addLathe(0, 0.105, 0, [
     [0.168, 0.0], [0.194, 0.14], [0.232, 0.32], [0.198, 0.41]
-  ], 18, darkLeather, MAT_WOOD, 1.03, 0.70);
+  ], 28, darkLeather, MAT_LEATHER, 1.03, 0.81);
   for (let row = 0; row < 3; row++) {
     const ry = 0.19 + row * 0.09;
     for (const sx0 of [-0.075, 0, 0.075]) {
-      aTorso.addSphere(sx0, ry, 0.152 + row * 0.008, 0.009, 0.009, 0.008, 5, 3, gold, MAT_METAL);
+      aTorso.addSphere(sx0, ry, 0.150 + row * 0.017, 0.009, 0.009, 0.008, 5, 3, gold, MAT_METAL);
     }
   }
-  aTorso.addRotZBox(0, 0.31, 0.0, 0.058, 0.48, 0.312, -0.62, tanLeather, MAT_WOOD);
-  aTorso.addLathe(0, 0.048, 0, [[0.184, 0], [0.184, 0.054]], 18, tanLeather, MAT_WOOD, 1.04, 0.76);
+  aTorso.addRotZBox(0, 0.31, 0.0, 0.058, 0.48, 0.312, -0.62, tanLeather, MAT_LEATHER);
+  aTorso.addLathe(0, 0.048, 0, [[0.184, 0], [0.184, 0.054]], 18, tanLeather, MAT_LEATHER, 1.04, 0.76);
   aTorso.addBox(0, 0.074, 0.146, 0.054, 0.048, 0.020, gold, MAT_METAL);
-  aTorso.addBox(0.186, 0.01, 0.04, 0.054, 0.088, 0.084, tanLeather, MAT_WOOD);
+  aTorso.addBox(0.186, 0.01, 0.04, 0.054, 0.088, 0.084, tanLeather, MAT_LEATHER);
   // Prominent diagonal back quiver seated cleanly outside thin cloak packed with 5 fletched arrows
-  aTorso.addTubeSeg(0.06, 0.12, -0.205, -0.15, 0.56, -0.220, 0.054, 0.066, 10, tanLeather, MAT_WOOD);
-  aTorso.addTubeSeg(-0.125, 0.505, -0.218, -0.155, 0.568, -0.222, 0.068, 0.070, 10, gold, MAT_METAL);
-  aTorso.addSphere(0.06, 0.12, -0.205, 0.054, 0.054, 0.054, 6, 4, darkLeather, MAT_WOOD);
+  aTorso.addTubeSeg(0.022, 0.20, -0.244, -0.165, 0.58, -0.262, 0.056, 0.072, 14, darkLeather, MAT_LEATHER);
+  for (const k of [0.42, 0.68]) aTorso.addTubeSeg(0.12 - 0.285 * k, 0.58 * k, -0.235 - 0.027 * k, 0.12 - 0.285 * (k + 0.06), 0.58 * (k + 0.06), -0.236 - 0.027 * k, 0.062 + 0.012 * k, 0.063 + 0.012 * k, 14, tanLeather, MAT_LEATHER);
+  aTorso.addTubeSeg(-0.150, 0.550, -0.260, -0.168, 0.586, -0.262, 0.074, 0.076, 14, gold, MAT_METAL);
+  aTorso.addSphere(0.022, 0.20, -0.244, 0.056, 0.056, 0.056, 12, 6, darkLeather, MAT_LEATHER);
   for (let q = 0; q < 5; q++) {
     const qa = (q / 5) * TAU;
     const ox = Math.cos(qa) * 0.030, oz = Math.sin(qa) * 0.024;
-    const ax0 = -0.14 + ox * 0.7, ay0 = 0.54, az0 = -0.218 + oz * 0.7;
-    const ax1 = -0.22 + ox * 1.4, ay1 = 0.73 + (q % 2) * 0.025, az1 = -0.232 + oz * 1.4;
+    const ax0 = -0.15 + ox * 0.7, ay0 = 0.54, az0 = -0.260 + oz * 0.7;
+    const ax1 = -0.25 + ox * 1.4, ay1 = 0.75 + (q % 2) * 0.03, az1 = -0.268 + oz * 1.4;
     aTorso.addTubeSeg(ax0, ay0, az0, ax1, ay1, az1, 0.006, 0.006, 5, [0.68, 0.52, 0.28], MAT_WOOD);
-    aTorso.addBox(ax1, ay1 - 0.02, az1, 0.014, 0.075, 0.030, q % 2 === 0 ? [0.94, 0.92, 0.82] : [0.28, 0.74, 0.30], MAT_FABRIC);
+    aTorso.addBox(ax1, ay1 - 0.02, az1, 0.014, 0.075, 0.030, q % 2 === 0 ? [0.94, 0.92, 0.82] : [0.42, 0.14, 0.10], MAT_FABRIC);
   }
-  buildClosedPelvisAndMantle(aTorso, tanLeather, darkMoss, gold, moss, darkMoss, chainmail, MAT_WOOD, false);
+  buildClosedPelvisAndMantle(aTorso, tanLeather, darkMoss, gold, moss, darkMoss, chainmail, MAT_LEATHER, false);
   // Sculpted Ranger Hood Cowl (soft draped neck collar + overhanging brow + softly drooping back tail)
   const aHead = createMeshBuilder();
-  aHead.addSphere(0, 0.17, 0.02, 0.10, 0.122, 0.10, 12, 6, [0.015, 0.012, 0.012], MAT_CREATURE);
-  aHead.addLathe(0, -0.03, -0.01, [[0.172, 0], [0.156, 0.05], [0.144, 0.10]], 16, moss, MAT_FABRIC, 1.02, 0.96);
-  aHead.addOpenLathe(0, 0.02, -0.015, [
-    [0.146, 0], [0.154, 0.14], [0.142, 0.26], [0.095, 0.34], [0.02, 0.38]
-  ], 16, -PI * 1.15, PI * 1.30, darkMoss, MAT_FABRIC, 0.98, 1.18, 0.014);
-  aHead.addTubeSeg(0, 0.34, -0.06, 0, 0.24, -0.21, 0.068, 0.018, 8, darkMoss, MAT_FABRIC);
-  aHead.addTaperBox(0, 0.12, 0.102, 0.16, 0.08, 0.14, 0.06, 0.10, moss, MAT_FABRIC);
-  aHead.addBox(-0.036, 0.185, 0.116, 0.024, 0.010, 0.014, [0.95, 0.85, 0.55], MAT_EMISSIVE);
-  aHead.addBox( 0.036, 0.185, 0.116, 0.024, 0.010, 0.014, [0.95, 0.85, 0.55], MAT_EMISSIVE);
-  const capeA = buildPleatedCapeMeshes(gl, moss, darkMoss, false);
+  buildHood(aHead, darkMoss, moss, [0.95, 0.85, 0.55], 0.06);
   const archerBody = {
     torso: aTorso.build(gl), head: aHead.build(gl),
-    cape: capeA.cape, capeHem: capeA.capeHem,
-    armUR: buildArmUpper(gl, -1, moss, darkMoss, tanLeather, darkMoss, MAT_WOOD, false, 'archer'),
-    armUL: buildArmUpper(gl,  1, moss, darkMoss, tanLeather, darkMoss, MAT_WOOD, false, 'archer'),
-    armFR: buildArmFore(gl, -1, tanLeather, darkMoss, gold, darkMoss, MAT_WOOD, false, 'archer'),
-    armFL: buildArmFore(gl,  1, tanLeather, darkMoss, gold, darkMoss, MAT_WOOD, false, 'archer'),
-    legUR: buildLegUpper(gl, -1, tanLeather, darkMoss, gold, darkMoss, MAT_WOOD, false),
-    legUL: buildLegUpper(gl,  1, tanLeather, darkMoss, gold, darkMoss, MAT_WOOD, false),
-    legL: buildLegLower(gl, tanLeather, darkMoss, gold, MAT_WOOD, false)
+    cape: buildCape(gl, moss, darkMoss, false),
+    armUR: buildArmUpper(gl, -1, moss, darkMoss, tanLeather, darkMoss, MAT_LEATHER, false, 'archer'),
+    armUL: buildArmUpper(gl,  1, moss, darkMoss, tanLeather, darkMoss, MAT_LEATHER, false, 'archer'),
+    armFR: buildArmFore(gl, -1, tanLeather, darkMoss, gold, darkMoss, MAT_LEATHER, false, 'archer'),
+    armFL: buildArmFore(gl,  1, tanLeather, darkMoss, gold, darkMoss, MAT_LEATHER, false, 'archer'),
+    legUR: buildLegUpper(gl, -1, hose, darkLeather, gold, darkMoss, MAT_LEATHER, false),
+    legUL: buildLegUpper(gl,  1, hose, darkLeather, gold, darkMoss, MAT_LEATHER, false),
+    legL: buildLegLower(gl, hose, darkLeather, gold, MAT_LEATHER, false),
+    foot: buildFoot(gl, darkLeather, hose, MAT_LEATHER, false)
   };
 
   // --- 4. ALL 15 WEAPONS, STAFFS, BOWS, DYNAMIC BOWSTRINGS & STATUS MESHES ---
@@ -425,7 +446,7 @@ function createHeroMeshes(gl) {
     sword_1h:      mkWep((b) => b.addSword(1.16, 0.038, [0.80,0.84,0.90], gold, leather, null)),
     greatsword_2h: mkWep((b) => b.addSword(1.58, 0.054, [0.82,0.86,0.92], [0.46,0.48,0.55], leather, [0.92,0.42,0.14])),
     dual_swords:   mkWep((b) => b.addSword(0.94, 0.033, [0.82,0.86,0.92], gold, leather, [0.45,0.82,1.0])),
-    mace_1h:       mkWep((b) => b.addMace(0.92, 0.92, steel, leather, gold, null)),
+    mace_1h:       mkWep((b) => b.addMace(0.92, 0.92, steel, leather, [0.30, 0.31, 0.34], null)),
     giant_mace_2h: mkWep((b) => b.addMace(1.52, 1.48, darkSteel, leather, gold, [1.0,0.46,0.12])),
     staff_fire:      mkWep((b) => b.addStaff(1.62, [0.22,0.12,0.08], gold, [1.0,0.38,0.10])),
     staff_ice:       mkWep((b) => b.addStaff(1.62, [0.16,0.22,0.28], steel, [0.42,0.90,1.0])),
@@ -442,13 +463,58 @@ function createHeroMeshes(gl) {
   return {
     bodies: { warrior: warriorBody, mage: mageBody, archer: archerBody },
     weapons,
+    // Reward card illustrations: iron heart, rune stone, gauntlet, flask, war hammer
+    relics: {
+      hp: mkWep((b) => {
+        const H = (g) => (u, v) => {
+          const a = u * TAU, k = Math.pow(Math.sin(PI * clamp(v, 1e-6, 1 - 1e-6)), 0.55) * 0.026 * g;
+          return [Math.pow(Math.sin(a), 3) * 14.5 * k, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * k, -Math.cos(v * PI) * 0.2 * g];
+        };
+        b.addShell(H(1), 48, 16, [0.30, 0.27, 0.27], MAT_METAL);
+        // Fire showing through the cracks, two riveted bands
+        const Z = [[-0.02, 0.17, -0.09, 0.03], [-0.09, 0.03, 0.02, -0.08], [0.02, -0.08, -0.04, -0.25], [-0.09, 0.03, -0.24, 0.08], [0.02, -0.08, 0.17, -0.02], [0.17, -0.02, 0.24, 0.10]];
+        const z = (x, y) => 0.205 - 0.75 * (x * x + y * y) * (0.6 + Math.abs(x));
+        for (const q of Z) b.addTubeSeg(q[0], q[1], z(q[0], q[1]), q[2], q[3], z(q[2], q[3]), 0.007, 0.004, 6, [0.55, 0.07, 0.012], MAT_EMISSIVE);
+        b.addLathe(0, 0.10, 0, [[0.07, 0], [0.085, 0.10], [0.06, 0.24], [0.075, 0.30]], 16, darkSteel, MAT_METAL);
+      }),
+      atk: mkWep((b) => {
+        b.addTaperBox(0, -0.5, 0, 0.44, 0.20, 0.30, 0.12, 0.92, [0.20, 0.19, 0.21], MAT_CREATURE);
+        for (const q of [[0, -0.26, 0, 0.30], [0, 0.04, -0.12, 0.13], [0.0, -0.10, 0.12, 0.13], [-0.12, 0.13, -0.12, 0.04], [0.12, -0.19, 0.12, -0.10]]) b.addTubeSeg(q[0], q[1], 0.092, q[2], q[3], 0.080, 0.014, 0.014, 6, [1.0, 0.34, 0.08], MAT_EMISSIVE);
+        for (const y of [-0.42, 0.34]) b.addTaperBox(0, y, 0, y > 0 ? 0.36 : 0.46, y > 0 ? 0.16 : 0.22, y > 0 ? 0.35 : 0.45, y > 0 ? 0.155 : 0.215, 0.05, gold, MAT_METAL);
+      }),
+      spd: mkWep((b) => {
+        // Bronze wing: three rows of overlapping feathers fanning out of a clasp
+        for (let r = 0; r < 3; r++) for (let i = 0; i < 9 - r; i++) {
+          const a = 0.10 + i * 0.175 + r * 0.05, L = (0.98 - i * 0.062) * (1 - r * 0.27), c = Math.cos(a), s = Math.sin(a);
+          b.addShell((u, v) => {
+            const w = (u - 0.5) * 0.17 * Math.pow(Math.sin(PI * (0.10 + 0.88 * v)), 0.6), q = v * L, d = v * v * 0.16;
+            return [-0.36 + c * w + s * q + d, -0.34 - s * w + c * q - d * 0.4, r * 0.035 + i * 0.006 - Math.abs(u - 0.5) * 0.05 + 0.05 * Math.sin(v * 3)];
+          }, 8, 10, r & 1 ? [0.80, 0.83, 0.88] : [0.62, 0.70, 0.80], MAT_METAL, 0.006);
+        }
+        b.addSphere(-0.34, -0.33, 0.09, 0.115, 0.115, 0.05, 24, 10, gold, MAT_METAL);
+        b.addSphere(-0.34, -0.33, 0.135, 0.055, 0.055, 0.03, 18, 8, [0.30, 0.80, 1.0], MAT_EMISSIVE);
+      }),
+      sp: mkWep((b) => {
+        b.addSculpt(0, -0.4, 0, [[0.002, 0], [0.16, 0.01], [0.25, 0.10], [0.27, 0.24], [0.20, 0.38], [0.09, 0.46]], 48, 24, [0.13, 0.036, 0.004], MAT_EMISSIVE, 1, 1, () => 1);
+        b.addLathe(0, 0.05, 0, [[0.09, 0], [0.075, 0.12], [0.10, 0.20], [0.09, 0.22]], 20, steel, MAT_METAL);
+        b.addLathe(0, 0.25, 0, [[0.07, 0], [0.065, 0.12], [0, 0.13]], 14, [0.42, 0.28, 0.16], MAT_WOOD);
+        for (const q of [[0.262, 0.10], [0.282, 0.22], [0.215, 0.37]]) b.addLathe(0, q[1] - 0.40, 0, [[q[0], 0], [q[0] + 0.012, 0.014], [q[0], 0.028]], 28, gold, MAT_METAL);
+      }),
+      post: mkWep((b) => {
+        b.addBox(0, 0.26, 0, 0.42, 0.26, 0.24, steel, MAT_METAL);
+        for (const s of [-1, 1]) b.addBox(s * 0.25, 0.26, 0, 0.10, 0.32, 0.30, darkSteel, MAT_METAL);
+        b.addBox(0, 0.26, 0, 0.10, 0.31, 0.29, gold, MAT_METAL);
+        b.addTubeSeg(0, -0.6, 0, 0, 0.44, 0, 0.034, 0.030, 12, [0.34, 0.21, 0.12], MAT_WOOD);
+        b.addLathe(0, -0.34, 0, [[0.036, 0], [0.042, 0.02], [0.042, 0.22], [0.036, 0.24]], 12, leather, MAT_LEATHER);
+      })
+    },
     shield: mkWep((b) => b.addHeaterShield(0.48, 0.64, navy, steel, gold)),
     dualOff: mkWep((b) => b.addSword(0.90, 0.032, [0.82,0.86,0.92], gold, leather, [0.45,0.82,1.0])),
     arrow: mkWep((b) => b.addArrow(0.82, [0.68,0.52,0.28], steel, [0.94,0.92,0.84], null)),
     nockedArrow: mkWep((b) => b.addArrow(0.98, [0.76,0.60,0.34], steel, [0.97,0.95,0.88], [0.92,1.0,0.78])),
     bowStrIdle: mkWep((b) => b.addBowString(1.0, 0.04 - 0.32 + 0.22 * 0.26, [0.94,0.90,0.78], 0.0)),
     bowStrDrawn: mkWep((b) => b.addBowString(1.0, -0.56, [0.98,0.95,0.84], 0.06)),
-    vineCoil: mkWep((b) => b.addVineCoil(0.44, 1.48)),
+    vineCoil: mkWep((b) => b.addVineCoil(0.44, 1.52)),
     icePrison: mkWep((b) => b.addIcePrison(0.56, 1.40))
   };
 }
@@ -577,7 +643,7 @@ function createProceduralEnemy(gl, roomIndex, runSeed, room) {
     ? [0.82, 0.62, 0.25]
     : [metalCol[0] * 1.55, metalCol[1] * 1.48, metalCol[2] * 1.40];
   const darkCloth = [clothCol[0] * 0.62, clothCol[1] * 0.62, clothCol[2] * 0.68];
-  const mailCol = [0.09, 0.09, 0.12];
+  const mailCol = [0.40, 0.41, 0.44];
   const helmStyle = isGolem ? 0 : (isWraith ? 1 : rng.int(0, 2));
 
   const scaleMul = isBoss ? 1.18 : rng.range(0.98, 1.06);
@@ -589,147 +655,92 @@ function createProceduralEnemy(gl, roomIndex, runSeed, room) {
 
   // Distinct Archetype Torso Silhouette: full armored Gothic Wraith vs beveled Colossus vs Gothic Knight!
   const bTorso = createMeshBuilder();
-  if (isWraith) {
-    // Full solid armored Gothic abdomen-to-chest cuirass (ZERO waist collapse, ZERO floating brown strip!)
-    bTorso.addLathe(0, -0.02, 0, [
-      [0.172, 0.00], [0.168, 0.11], [0.184, 0.23], [0.236, 0.45],
-      [0.214, 0.56], [0.140, 0.65], [0.112, 0.70]
-    ], 18, metalCol, MAT_METAL, 1.04, 0.74);
-    // 4 sculpted overlapping dark-iron abdominal/rib lames bridging seamlessly from chest to belt
-    for (let k = 0; k < 4; k++) {
-      const ry = 0.09 + k * 0.075;
-      const rr = lerp(0.178, 0.232, k / 3);
-      bTorso.addLathe(0, ry, 0, [[rr, 0], [rr * 1.02, 0.030]], 18, k % 2 === 0 ? darkMetal : accentCol, MAT_METAL, 1.05, 0.75);
-    }
-    // Enlarged metallic shoulder deltoid domes welded into torso sockets (ZERO shoulder gap in combat!)
+  if (isGolem) {
+    buildCuirass(bTorso, [[0.206, -0.02], [0.198, 0.09], [0.216, 0.19], [0.252, 0.31], [0.278, 0.42], [0.276, 0.51], [0.228, 0.60], [0.140, 0.66]], metalCol, accentCol, bodyMat, 1.16, 0.80);
+    // Overlapping belly lames, bolted chest plates and a riveted gorget break up the barrel
+    for (let k = 0; k < 4; k++) { const y = 0.10 + k * 0.045, r = 0.200 + k * k * 0.004; bTorso.addLathe(0, y, 0, [[r + 0.014, 0], [r + 0.022, 0.012], [r + 0.010, 0.052]], 32, k & 1 ? darkMetal : metalCol, MAT_METAL, 1.16, 0.82); }
     for (const s of [-1, 1]) {
-      bTorso.addSphere(s * 0.172, 0.525, 0, 0.106, 0.102, 0.098, 10, 6, darkMetal, MAT_METAL);
+      bTorso.addShell((u, v) => {
+        const a = s * lerp(0.34, 1.02, u), y = lerp(0.295 + 0.05 * u * u, 0.520, v), r = 0.278 + 0.028 * Math.pow(Math.sin(PI * clamp(v, 0.03, 0.97)) * Math.sin(PI * clamp(u, 0.03, 0.97)), 0.35) - Math.abs(y - 0.45) * 0.25;
+        return [Math.sin(a) * r * 1.16, y, Math.cos(a) * r * 0.84];
+      }, 14, 12, metalCol, MAT_METAL, 0.012);
+      for (let k = 0; k < 6; k++) { const a = s * (k < 3 ? 0.43 : 0.90), y = 0.345 + (k % 3) * 0.070, r = 0.303 - Math.abs(y - 0.45) * 0.25; bTorso.addSphere(Math.sin(a) * r * 1.16, y, Math.cos(a) * r * 0.84, 0.014, 0.014, 0.012, 8, 5, accentCol, MAT_METAL); }
     }
-  } else if (isGolem) {
-    // Sculpted 20-seg beveled colossus cuirass with layered curved bronze plackart & recessed glowing rune bezel
-    bTorso.addLathe(0, -0.02, 0, [
-      [0.215, 0.00], [0.208, 0.10], [0.248, 0.24], [0.336, 0.45],
-      [0.312, 0.56], [0.218, 0.63], [0.145, 0.69]
-    ], 20, metalCol, bodyMat, 1.08, 0.78);
-    // Curved layered chest armor lames (replaces flat gray cardboard boxes!)
-    bTorso.addOpenLathe(0, 0.21, 0.012, [
-      [0.258, 0.0], [0.308, 0.11], [0.346, 0.24], [0.300, 0.34]
-    ], 16, 0.22, PI - 0.44, darkMetal, MAT_METAL, 1.08, 0.80, 0.016);
-    bTorso.addLathe(0, 0.49, 0, [[0.305, 0], [0.268, 0.06], [0.215, 0.11]], 18, accentCol, MAT_METAL, 1.06, 0.78);
-    // Recessed octagonal bronze rune bezel housing glowing core diamond
-    bTorso.addLathe(0, 0.30, 0.252, [[0.062, 0], [0.072, 0.08], [0.062, 0.16]], 8, accentCol, MAT_METAL, 0.92, 0.42);
-    bTorso.addLathe(0, 0.31, 0.264, [[0.0, 0], [0.036, 0.07], [0.0, 0.14]], 6, glowCol, MAT_EMISSIVE, 0.85, 0.40);
-    for (const s of [-1, 1]) {
-      bTorso.addSphere(s * 0.262, 0.525, 0, 0.125, 0.120, 0.118, 10, 6, darkMetal, bodyMat);
-    }
+    bTorso.addLathe(0, 0.585, 0, [[0.235, 0], [0.215, 0.05], [0.150, 0.11], [0.165, 0.125]], 32, accentCol, MAT_METAL, 1.16, 0.80);
+    // Furnace core burning behind an octagonal bronze bezel
+    const ring = (R, w, z, c, mt, q) => bTorso.addShell((u, v) => { const a = u * TAU, t = v * TAU, k = R + Math.cos(t) * w; return [Math.cos(a) * k, 0.40 - Math.sin(a) * k, z + Math.sin(t) * w * q]; }, 32, 8, c, mt);
+    ring(0.084, 0.020, 0.224, accentCol, MAT_METAL, 1.6);
+    for (const q of [[-0.034, 0.142], [0, 0.166], [0.034, 0.142]]) bTorso.addBox(q[0], 0.40, 0.250, 0.013, q[1], 0.013, darkMetal, MAT_METAL);
+    bTorso.addSphere(0, 0.40, 0.222, 0.078, 0.078, 0.020, 24, 10, [glowCol[0] * 0.55, glowCol[1] * 0.4, glowCol[2] * 0.35], MAT_EMISSIVE);
   } else {
-    bTorso.addLathe(0, -0.02, 0, [
-      [0.178, 0.00], [0.166, 0.09], [0.188, 0.19], [0.240, 0.33], [0.284, 0.47],
-      [0.262, 0.55], [0.194, 0.61], [0.136, 0.65], [0.116, 0.70]
-    ], 20, metalCol, bodyMat, 1.04, 0.70);
-    bTorso.addLathe(0, 0.10, 0, [[0.178, 0.0], [0.198, 0.11], [0.190, 0.14]], 20, darkMetal, bodyMat, 1.05, 0.71);
+    const k = isWraith ? 0.93 : 1.10;
+    buildCuirass(bTorso, [[0.156, -0.02], [0.150, 0.08], [0.166, 0.18], [0.200, 0.30], [0.226, 0.41], [0.214, 0.49], [0.166, 0.56], [0.106, 0.62]].map((q) => [q[0] * k, q[1]]), metalCol, accentCol, MAT_METAL, 1.08, 0.76);
   }
-  bTorso.addLathe(0, 0.58, 0, [[0.150, 0.0], [0.130, 0.095]], 16, darkMetal, MAT_METAL, 0.96, 0.88);
-  const beltR = isWraith ? 0.184 : (isGolem ? 0.228 : 0.188);
+  for (const s of [-1, 1]) bTorso.addSphere(s * (isGolem ? 0.262 : 0.180), 0.525, 0, isGolem ? 0.125 : 0.098, 0.100, 0.096, 12, 8, isGolem ? darkMetal : mailCol, isGolem ? bodyMat : MAT_MAIL);
+    const beltR = isWraith ? 0.184 : (isGolem ? 0.228 : 0.188);
   bTorso.addLathe(0, 0.048, 0, [[beltR, 0], [beltR, 0.056]], 18, darkMetal, MAT_METAL, 1.05, 0.77);
   buildClosedPelvisAndMantle(bTorso, metalCol, darkMetal, accentCol, clothCol, darkCloth, mailCol, bodyMat, isWraith);
 
   // Distinct Enemy Helms: Sculpted Gothic Dark-Iron Dread-Helm & 3D Forged Crown (Wraith) vs Cathedral Greathelm (Knight/Golem)
   const bHead = createMeshBuilder();
-  if (isWraith) {
-    // Aspect-compensated sculpted dark-iron dread-helm (counters Wraith sy=1.30/sx=0.86 so proportions are heroic & menacing!)
-    bHead.addSphere(0, 0.145, 0.015, 0.112, 0.102, 0.116, 12, 6, [0.004, 0.004, 0.008], MAT_CREATURE);
-    // 18-seg sculpted dark-iron skullcap dome + nape bevor skirt
-    bHead.addLathe(0, 0.01, 0, [
-      [0.124, 0.0], [0.156, 0.06], [0.162, 0.15], [0.146, 0.235], [0.096, 0.285], [0.0, 0.305]
-    ], 18, darkMetal, MAT_METAL, 1.06, 1.16);
-    bHead.addOpenLathe(0, -0.025, -0.025, [
-      [0.172, 0], [0.160, 0.055], [0.144, 0.105]
-    ], 14, -PI * 0.96, PI * 0.92, metalCol, MAT_METAL, 1.06, 1.14, 0.014);
-    // Integrated angled cheek-guards, beveled brow visor & central nasal keel framing recessed dark visor slit
-    bHead.addTaperBox(0, 0.176, 0.122, 0.225, 0.118, 0.172, 0.088, 0.048, metalCol, MAT_METAL);
-    for (const s of [-1, 1]) {
-      bHead.addRotZBox(s * 0.082, 0.085, 0.132, 0.074, 0.112, 0.064, -s * 0.18, metalCol, MAT_METAL);
-    }
-    bHead.addTaperBox(0, 0.055, 0.176, 0.030, 0.036, 0.016, 0.022, 0.128, accentCol, MAT_METAL);
-    bHead.addBox(0, 0.156, 0.144, 0.168, 0.024, 0.036, [0.004, 0.004, 0.007], MAT_CREATURE);
-    // Twin subtle glowing ember slits recessed cleanly inside dark ocularia shadow
-    bHead.addBox(-0.044, 0.156, 0.152, 0.032, 0.009, 0.012, glowCol, MAT_EMISSIVE);
-    bHead.addBox( 0.044, 0.156, 0.152, 0.032, 0.009, 0.012, glowCol, MAT_EMISSIVE);
-    // Forged 3D multi-faceted Gothic iron crown band + 5 outward-swept 3D beveled iron spires (ZERO flat triangles!)
-    bHead.addLathe(0, 0.222, 0, [[0.152, 0], [0.166, 0.024], [0.158, 0.046]], 18, accentCol, MAT_METAL, 1.06, 1.14);
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * TAU + PI * 0.5;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const bx = ca * 0.156, bz = sa * 0.168;
-      const spireH = (k === 0 ? 0.155 : 0.125) * (isBoss ? 1.25 : 1.0);
-      bHead.addTubeSeg(bx, 0.255, bz, bx * 1.16, 0.255 + spireH, bz * 1.16, 0.026, 0.004, 4, accentCol, MAT_METAL);
-    }
-  } else {
-    bHead.addSphere(0, 0.18, 0.02, 0.10, 0.13, 0.10, 12, 6, [0.006, 0.006, 0.010], MAT_CREATURE);
-    bHead.addLathe(0, 0.01, 0, [
-      [0.108, 0], [0.144, 0.08], [0.152, 0.20], [0.134, 0.33], [0.085, 0.38], [0.0, 0.40]
-    ], 18, metalCol, bodyMat, 0.96, 1.08);
-    bHead.addOpenLathe(0, -0.03, -0.035, [
-      [0.168, 0], [0.150, 0.06], [0.136, 0.11]
-    ], 14, -PI * 0.94, PI * 0.88, darkMetal, bodyMat, 0.96, 1.12, 0.014);
-    bHead.addTaperBox(0, 0.225, 0.118, 0.21, 0.115, 0.16, 0.085, 0.056, accentCol, MAT_METAL);
-    bHead.addTaperBox(0, 0.035, 0.116, 0.14, 0.098, 0.185, 0.118, 0.138, metalCol, bodyMat);
-    bHead.addBox(0, 0.125, 0.170, 0.028, 0.145, 0.040, accentCol, MAT_METAL);
-    bHead.addBox(0, 0.194, 0.130, 0.172, 0.028, 0.042, [0.005, 0.005, 0.008], MAT_CREATURE);
-    bHead.addBox(0, 0.194, 0.140, 0.118, 0.010, 0.014, glowCol, MAT_EMISSIVE);
-    for (const s of [-1, 1]) {
-      for (let v = 0; v < 2; v++) {
-        bHead.addBox(s * (0.046 + v * 0.018), 0.102 + v * 0.018, 0.168 - v * 0.008, 0.009, 0.014, 0.018, [0.006, 0.006, 0.010], MAT_CREATURE);
-      }
-    }
-    if (isGolem || isBoss) {
-      for (const bx of [-0.048, 0.0, 0.048]) {
-        bHead.addBox(bx, 0.165, 0.168, 0.014, 0.11, 0.018, accentCol, MAT_METAL);
-      }
-    }
-    if (helmStyle === 0 || isBoss || isGolem) {
-      for (const s of [-1, 1]) {
-        bHead.addRotZBox(s * 0.14, 0.27, 0.0, 0.082, 0.14, 0.082, -s * 0.95, accentCol, MAT_METAL);
-        bHead.addRotZBox(s * 0.24, 0.36, 0.01, 0.056, 0.17, 0.056, -s * 0.45, accentCol, MAT_METAL);
-        bHead.addRotZBox(s * 0.28, 0.50, 0.02, 0.028, 0.16, 0.028, -s * 0.08, accentCol, MAT_METAL);
-      }
-    } else if (helmStyle === 2) {
-      bHead.addBox(0, 0.37, -0.02, 0.040, 0.095, 0.26, accentCol, MAT_METAL);
+  buildHelm(bHead, metalCol, accentCol, isWraith ? 0.034 : (isGolem ? 0.028 : 0.060), glowCol);
+  if (isWraith || isBoss) {
+    // Forged crown: beaten band and nine uneven thorns
+    bHead.addLathe(0, 0.232, -0.008, [[0.120, 0], [0.128, 0.012], [0.126, 0.036], [0.118, 0.040]], 28, accentCol, MAT_METAL, 0.98, 1.17);
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * TAU + PI * 0.5, h = (k % 2 ? 0.085 : 0.150) * (isBoss ? 1.25 : 1);
+      const x = Math.cos(a) * 0.121, z = Math.sin(a) * 0.144 - 0.008;
+      bHead.addTubeSeg(x, 0.262, z, x * 1.22, 0.262 + h, z * 1.22, 0.012, 0.0015, 6, accentCol, MAT_METAL);
     }
   }
-
-  const capeMeshes = buildPleatedCapeMeshes(gl, clothCol, darkCloth, isWraith);
+  if (helmStyle === 0 && !isWraith) {
+    // Curved horns tapering in one continuous sweep
+    for (const s of [-1, 1]) {
+      bHead.addShell((u, v) => {
+        const a = u * TAU, r = 0.034 * (1 - v * 0.96) * (1 + 0.05 * Math.sin(v * 60)), t = v * 1.75;
+        const x = 0.095 + Math.sin(t) * 0.165, y = 0.255 + (1 - Math.cos(t)) * 0.165, nx = Math.sin(t), ny = -Math.cos(t);
+        return [s * (x + nx * Math.cos(a) * r), y + ny * Math.cos(a) * r, Math.sin(a) * r * s + 0.01 + v * v * 0.05];
+      }, 12, 18, [0.30, 0.26, 0.20], MAT_LEATHER);
+    }
+  } else if (helmStyle === 2) {
+    bHead.addSculpt(0, 0.30, -0.02, [[0.03, 0], [0.022, 0.05], [0.004, 0.10]], 16, 6, accentCol, MAT_METAL, 0.5, 4.2);
+  }
 
   const bWep = createMeshBuilder();
-  const gripCol = [0.18, 0.12, 0.09];
+  const gripCol = [0.18, 0.12, 0.09], haft = [0.26, 0.17, 0.10], bladeCol = [0.62, 0.65, 0.70];
   if (arch.weapon === 'greatsword') {
     bWep.addSword(1.52, 0.052, [0.74, 0.78, 0.84], accentCol, gripCol, glowCol);
   } else if (arch.weapon === 'axe') {
-    bWep.addCylinder(0, -0.25, 0, 0.036, 0.040, 1.64, 8, gripCol, MAT_WOOD);
-    bWep.addTaperBox(0, 0.98, 0, 0.14, 0.12, 0.66, 0.05, 0.38, accentCol, MAT_METAL);
-    bWep.addTaperBox(0, 0.68, 0, 0.58, 0.04, 0.14, 0.12, 0.30, accentCol, MAT_METAL);
-    bWep.addBox(0, 1.00, 0, 0.56, 0.038, 0.06, glowCol, MAT_EMISSIVE);
+    bWep.addCylinder(0, -0.25, 0, 0.026, 0.030, 1.50, 14, haft, MAT_WOOD);
+    for (const y of [-0.27, 0.70, 1.20]) bWep.addSculpt(0, y, 0, [[0.030, 0], [0.040, 0.012], [0.040, 0.030], [0.030, 0.042]], 18, 5, accentCol, MAT_METAL);
+    bWep.addAxe(1, 0.98, 0.36, 0.13, 0.52, 0.030, bladeCol); bWep.addAxe(-1, 0.98, 0.30, 0.13, 0.44, 0.030, bladeCol);
+    bWep.addTaperBox(0, 0.86, 0, 0.078, 0.076, 0.070, 0.070, 0.26, accentCol, MAT_METAL);
+    bWep.addSphere(0, 0.98, 0, 0.020, 0.030, 0.043, 12, 6, glowCol, MAT_EMISSIVE);
   } else if (arch.weapon === 'halberd') {
-    bWep.addCylinder(0, -0.35, 0, 0.032, 0.034, 2.22, 8, gripCol, MAT_WOOD);
-    bWep.addCylinder(0, 1.82, 0, 0.085, 0.008, 0.48, 6, accentCol, MAT_METAL);
-    bWep.addTaperBox(0.18, 1.50, 0, 0.04, 0.05, 0.38, 0.04, 0.34, accentCol, MAT_METAL);
-    bWep.addBox(0.16, 1.66, 0, 0.22, 0.04, 0.055, glowCol, MAT_EMISSIVE);
+    bWep.addCylinder(0, -0.55, 0, 0.022, 0.024, 2.36, 14, haft, MAT_WOOD);
+    for (const y of [-0.57, 1.18, 1.44, 1.78]) bWep.addSculpt(0, y, 0, [[0.025, 0], [0.034, 0.010], [0.034, 0.026], [0.025, 0.036]], 18, 5, accentCol, MAT_METAL);
+    for (const s of [-1, 1]) bWep.addBox(0, 1.32, s * 0.023, 0.018, 0.27, 0.008, accentCol, MAT_METAL);
+    bWep.addAxe(1, 1.62, 0.27, 0.12, 0.40, 0.024, bladeCol);
+    // Rear beak and leaf spear point
+    bWep.addShell((u, v) => { const a = u * TAU, r = 0.030 * (1 - v) + 0.001; return [-0.02 - v * 0.20, 1.63 - v * v * 0.07 + Math.cos(a) * r, Math.sin(a) * r * 0.55]; }, 10, 8, bladeCol, MAT_BLADE);
+    bWep.addShell((u, v) => { const a = u * TAU, r = 0.040 * Math.pow(Math.sin(PI * Math.min(0.12 + v * 0.88, 1)), 0.8) * (1 - v * 0.35) + 0.001; return [Math.cos(a) * r, 1.80 + v * 0.42, Math.sin(a) * r * 0.34]; }, 12, 12, bladeCol, MAT_BLADE);
+    bWep.addBox(0, 1.62, 0, 0.022, 0.05, 0.054, glowCol, MAT_EMISSIVE);
   } else if (arch.weapon === 'hammer') {
     // Monumental 6-Flanged War Mace with bright contrasting forged flanges
-    bWep.addCylinder(0, -0.42, 0, 0.036, 0.042, 1.50, 10, gripCol, MAT_WOOD);
+    bWep.addCylinder(0, -0.42, 0, 0.030, 0.036, 1.50, 14, haft, MAT_WOOD);
+    bWep.addCylinder(0, -0.30, 0, 0.034, 0.034, 0.52, 14, gripCol, MAT_LEATHER);
     bWep.addLathe(0, -0.46, 0, [[0,0],[0.058,0.032],[0.036,0.070]], 8, accentCol, MAT_METAL);
     bWep.addLathe(0, 0.92, 0, [
       [0.052, 0.0], [0.090, 0.10], [0.098, 0.26], [0.072, 0.40], [0.040, 0.48]
     ], 8, darkMetal, bodyMat);
-    for (let f = 0; f < 6; f++) {
-      const a = (f / 6) * TAU;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      bWep.addTaperBox(ca * 0.155, 0.96, sa * 0.155, 0.105, 0.034, 0.038, 0.018, 0.36, accentCol, MAT_METAL);
-      bWep.addTaperBox(ca * 0.155, 0.90, sa * 0.155, 0.034, 0.105, 0.022, 0.042, 0.07, accentCol, MAT_METAL);
+    bWep.addSculpt(0, 0.98, 0, [[0.060, -0.03], [0.128, 0.02], [0.140, 0.05], [0.134, 0.20], [0.140, 0.35], [0.128, 0.38], [0.050, 0.42], [0.002, 0.43]], 32, 24, darkMetal, MAT_METAL, 1, 1, () => 1);
+    for (const y of [1.03, 1.33]) bWep.addLathe(0, y - 0.02, 0, [[0.138, 0], [0.154, 0.008], [0.154, 0.032], [0.138, 0.040]], 28, accentCol, MAT_METAL);
+    // Hand-forged spikes in staggered rows
+    for (let f = 0; f < 24; f++) {
+      const a = (f % 8 + (f >> 3) * 0.5) / 8 * TAU, y = 1.09 + (f >> 3) * 0.09, c = Math.cos(a), s = Math.sin(a);
+      bWep.addTubeSeg(c * 0.12, y, s * 0.12, c * 0.236, y + 0.006, s * 0.236, 0.027, 0.002, 6, bladeCol, MAT_METAL);
     }
-    bWep.addTaperBox(0, 1.38, 0, 0.102, 0.102, 0.010, 0.010, 0.28, accentCol, MAT_METAL);
-    bWep.addLathe(0, 1.08, 0, [[0.100, 0], [0.108, 0.044], [0.100, 0.086]], 8, glowCol, MAT_EMISSIVE);
+    bWep.addLathe(0, 1.38, 0, [[0.050, 0], [0.040, 0.04], [0.001, 0.20]], 10, bladeCol, MAT_METAL);
   } else {
     bWep.addSword(1.12, 0.038, [0.78, 0.82, 0.90], accentCol, gripCol, glowCol);
   }
@@ -746,10 +757,10 @@ function createProceduralEnemy(gl, roomIndex, runSeed, room) {
   }
 
   const heavy = isGolem || arch.id === 'executioner';
-  const armW = isWraith ? 0.184 : (isGolem ? 0.305 : 0.268);
+  const armW = isWraith ? 0.184 : (isGolem ? 0.325 : 0.268);
   const meshes = {
     torso: bTorso.build(gl), head: bHead.build(gl),
-    cape: capeMeshes.cape, capeHem: capeMeshes.capeHem,
+    cape: buildCape(gl, clothCol, darkCloth, isWraith),
     armUR: buildArmUpper(gl, -1, metalCol, darkMetal, accentCol, mailCol, bodyMat, heavy, style),
     armUL: buildArmUpper(gl,  1, metalCol, darkMetal, accentCol, mailCol, bodyMat, heavy, style),
     armFR: buildArmFore(gl, -1, metalCol, darkMetal, accentCol, mailCol, bodyMat, heavy, style),
@@ -757,6 +768,7 @@ function createProceduralEnemy(gl, roomIndex, runSeed, room) {
     legUR: buildLegUpper(gl, -1, metalCol, darkMetal, accentCol, mailCol, bodyMat, heavy),
     legUL: buildLegUpper(gl,  1, metalCol, darkMetal, accentCol, mailCol, bodyMat, heavy),
     legL: buildLegLower(gl, metalCol, darkMetal, accentCol, bodyMat, heavy),
+    foot: buildFoot(gl, metalCol, darkMetal, bodyMat, heavy),
     weapon: bWep.build(gl), offhand: offhandMesh, armW
   };
 
@@ -775,533 +787,12 @@ function createProceduralEnemy(gl, roomIndex, runSeed, room) {
     dmgScale: (1 + roomIndex * 0.11) * (isBoss ? 1.2 : 1.0),
     state: 'idle', stateTimer: 0.55, atk: null, atkHitDone: false,
     strafeDir: rng.next() < 0.5 ? -1 : 1, strafeTimer: 1.5,
-    walkPhase: 0, hitFlash: 0, deadTimer: 0, jumpY: 0, lastAtk: '', attackCount: 0,
+    hitFlash: 0, deadTimer: 0, jumpY: 0, lastAtk: '', attackCount: 0,
     freezeTimer: 0, frostStacks: 0, slowTimer: 0, shockTimer: 0, vineTimer: 0, vineStacks: 0,
-    pose: new Float32Array(21), poseInit: false, snapPose: false, meshes,
+    snapPose: true, sp: 100, meshes,
     wepTipWorld: new Float32Array(3), wepBaseWorld: new Float32Array(3),
     dispose() {
-      disposeMesh(gl, meshes.torso); disposeMesh(gl, meshes.head);
-      disposeMesh(gl, meshes.cape); disposeMesh(gl, meshes.capeHem);
-      disposeMesh(gl, meshes.armUR); disposeMesh(gl, meshes.armUL);
-      disposeMesh(gl, meshes.armFR); disposeMesh(gl, meshes.armFL);
-      disposeMesh(gl, meshes.legUR); disposeMesh(gl, meshes.legUL);
-      disposeMesh(gl, meshes.legL);
-      disposeMesh(gl, meshes.weapon);
-      if (meshes.offhand) disposeMesh(gl, meshes.offhand);
+      for (const k in meshes) if (meshes[k] && meshes[k].vao) disposeMesh(gl, meshes[k]);
     }
   };
-}
-
-function drawCharacter(renderer, ent, isPlayer, time, dt, heroMeshes) {
-  const m = isPlayer ? ent.bodyMeshes : ent.meshes;
-  const flash = ent.hitFlash || 0;
-  const speed = Math.hypot(ent.vx || 0, ent.vz || 0);
-  const wp = ent.walkPhase || 0;
-  const moveAmp = clamp(speed / 4.2, 0, 1);
-  const w = isPlayer ? ent.weapon : null;
-  const grip = w ? w.grip : '';
-  const frozen = !isPlayer && ent.freezeTimer > 0;
-  const vined = !isPlayer && ent.vineTimer > 0;
-
-  let hipY = 1.00;
-  let bodyPitch = 0.06 + moveAmp * 0.10;
-  let bodyYawOff = isPlayer ? 0.16 : 0.10;
-  let bodyRoll = moveAmp > 0.08 ? Math.sin(wp) * 0.045 * moveAmp : 0;
-  let headPitch = 0;
-  let rArmPitch = -0.26, rArmRoll = -0.64, rForePitch = -0.26, wepPitch = 1.38, wepRoll = 0.72;
-  let lArmPitch = -0.32, lArmRoll = 0.18, lForePitch = -0.44;
-  let offWepPitch = 1.38, offWepRoll = 0.20;
-  let lLegPitch = (moveAmp > 0.08 ? Math.sin(wp) * 0.56 * moveAmp : -0.18);
-  let rLegPitch = (moveAmp > 0.08 ? -Math.sin(wp) * 0.56 * moveAmp : 0.14);
-  let lKnee = (moveAmp > 0.08 ? Math.max(0.08, -Math.cos(wp) * 0.62 + 0.16) * moveAmp : 0.22);
-  let rKnee = (moveAmp > 0.08 ? Math.max(0.08,  Math.cos(wp) * 0.62 + 0.16) * moveAmp : 0.16);
-  let lLegRoll = 0.085, rLegRoll = -0.085;
-  let bob = (moveAmp > 0.08 ? -Math.abs(Math.cos(wp)) * 0.036 * moveAmp : 0) + Math.sin(time * 2.3) * 0.012;
-  let bowDrawing = false;
-  let bowDrawK = 0;
-
-  if (isPlayer) {
-    if (moveAmp > 0.08) bodyYawOff += Math.sin(wp) * 0.11 * moveAmp;
-    if (ent.state === 'dead') {
-      const k = clamp(ent.stateTimer / 0.7, 0, 1);
-      hipY = lerp(1.00, 0.22, k); bodyPitch = lerp(0, -1.48, k);
-      rArmPitch = -0.5; lArmPitch = -0.5;
-    } else if (ent.state === 'roll') {
-      const t = clamp(1 - ent.stateTimer / ent.rollDur, 0, 1);
-      hipY = 0.56 + Math.sin(t * PI) * 0.22; bodyPitch = t * TAU;
-      lLegPitch = -0.9; rLegPitch = -0.9; lKnee = 1.2; rKnee = 1.2;
-      rArmPitch = -1.1; lArmPitch = -1.1;
-    } else if (ent.state === 'heal') {
-      const t = clamp(1 - ent.stateTimer / 0.72, 0, 1);
-      const lift = Math.sin(t * PI);
-      lArmPitch = -0.45 - lift * 1.1; lArmRoll = -0.22 * lift; headPitch = -0.25 * lift;
-    } else if (ent.state === 'parry') {
-      const t = clamp(1 - ent.stateTimer / 0.34, 0, 1);
-      const snap = Math.sin(t * PI);
-      bodyYawOff = 0.45 * snap;
-      lArmPitch = -1.15 - 0.35 * snap; lArmRoll = -0.48 + 1.05 * snap; lForePitch = -0.75;
-    } else if (ent.state === 'attack') {
-      const t = clamp(1 - ent.stateTimer / ent.atkDur, 0, 1);
-      const combo = ent.comboStep;
-      hipY = 0.88;
-      lLegPitch = -0.60; lKnee = 0.70; lLegRoll = 0.14;
-      rLegPitch =  0.48; rKnee = 0.24; rLegRoll = -0.12;
-      if (grip === 'staff') {
-        if (t < 0.32) {
-          const k = smoothstep(0, 0.32, t);
-          bodyYawOff = lerp(0.16, -0.32, k); bodyPitch = lerp(0.06, -0.06, k);
-          rArmPitch = lerp(-0.52, -1.08, k); rArmRoll = -0.52; rForePitch = lerp(-0.42, -0.36, k); wepPitch = lerp(1.08, 1.56, k); wepRoll = 0.28;
-          lArmPitch = lerp(-0.36, -0.95, k); lArmRoll = 0.36; lForePitch = -0.42;
-        } else if (t < 0.65) {
-          const k = smoothstep(0.32, 0.65, t);
-          bodyYawOff = lerp(-0.32, 0.14, k); bodyPitch = 0.14;
-          rArmPitch = lerp(-1.08, -1.24, k); rArmRoll = -0.48; rForePitch = -0.18; wepPitch = lerp(1.56, 1.88, k); wepRoll = 0.22;
-          lArmPitch = -0.92; lArmRoll = 0.32; lForePitch = -0.36;
-        } else {
-          const k = (t - 0.65) / 0.35;
-          bodyYawOff = lerp(0.14, 0.16, k); bodyPitch = lerp(0.14, 0.06, k);
-          rArmPitch = lerp(-1.24, -0.52, k); rArmRoll = lerp(-0.48, -0.44, k); rForePitch = lerp(-0.18, -0.42, k); wepPitch = lerp(1.88, 1.08, k); wepRoll = lerp(0.22, 0.24, k);
-        }
-      } else if (grip === 'bow') {
-        bowDrawing = t < 0.44;
-        if (t < 0.44) {
-          const k = smoothstep(0, 0.32, t);
-          bowDrawK = k;
-          bodyYawOff = lerp(-0.12, -0.58, k); bodyPitch = 0.06; headPitch = -0.04;
-          lArmPitch = lerp(-1.10, -1.52, k); lArmRoll = 0.0; lForePitch = -0.04;
-          rArmPitch = lerp(-0.32, -0.45, k); rArmRoll = lerp(-0.42, -1.80, k); rForePitch = lerp(-0.55, -2.40, k);
-        } else {
-          const k = smoothstep(0.44, 1.0, t);
-          bowDrawK = 1.0 - k;
-          bodyYawOff = lerp(-0.58, 0.10, k); bodyPitch = 0.06;
-          lArmPitch = lerp(-1.52, -0.78, k); lArmRoll = lerp(0.0, 0.30, k); lForePitch = lerp(-0.04, -0.30, k);
-          rArmPitch = lerp(-0.45, -0.28, k); rArmRoll = lerp(-1.80, -0.28, k); rForePitch = lerp(-2.40, -0.42, k);
-        }
-      } else if (grip === 'dual') {
-        if (combo === 0) {
-          const k = smoothstep(0.18, 0.72, t);
-          bodyYawOff = lerp(-0.75, 0.72, k); bodyPitch = 0.32;
-          rArmPitch = -1.42; rArmRoll = lerp(-1.25, 0.25, k); rForePitch = -0.12; wepPitch = 2.86; wepRoll = 1.35;
-          lArmPitch = -0.55; lArmRoll = 0.45; offWepPitch = 1.42;
-        } else if (combo === 1) {
-          const k = smoothstep(0.18, 0.72, t);
-          bodyYawOff = lerp(0.75, -0.72, k); bodyPitch = 0.32;
-          lArmPitch = -1.42; lArmRoll = lerp(1.25, -0.25, k); lForePitch = -0.12; offWepPitch = 2.86; offWepRoll = -1.35;
-          rArmPitch = -0.55; rArmRoll = -0.45; wepPitch = 1.42;
-        } else {
-          const k = smoothstep(0.22, 0.76, t);
-          bodyPitch = lerp(-0.14, 0.40, k); bodyYawOff = lerp(0.42, -0.22, k);
-          rArmPitch = -1.44; rArmRoll = lerp(0.45, -1.15, k); wepPitch = 2.86; wepRoll = -1.30;
-          lArmPitch = -1.44; lArmRoll = lerp(-0.45, 1.15, k); offWepPitch = 2.86; offWepRoll = 1.30;
-        }
-      } else if (grip === '2h') {
-        lArmPitch = -0.82; lArmRoll = -0.48; lForePitch = -0.58;
-        if (combo === 2 || ent.atkHeavy) {
-          if (t < 0.42) {
-            const k = smoothstep(0, 0.42, t);
-            bodyPitch = lerp(0.08, -0.34, k); bodyYawOff = lerp(0.16, -0.35, k);
-            rArmPitch = lerp(-0.44, -2.55, k); rArmRoll = -0.20; lArmPitch = lerp(-0.82, -2.15, k); lArmRoll = -0.32; wepPitch = lerp(1.42, 0.65, k);
-          } else if (t < 0.72) {
-            const k = smoothstep(0.42, 0.72, t);
-            bodyPitch = lerp(-0.34, 0.46, k); bodyYawOff = lerp(-0.35, 0.25, k);
-            rArmPitch = lerp(-2.55, -0.52, k); lArmPitch = lerp(-2.15, -0.68, k); wepPitch = lerp(0.65, 2.05, k);
-          } else {
-            const k = (t - 0.72) / 0.28;
-            bodyPitch = lerp(0.46, 0.10, k); rArmPitch = lerp(-0.52, -0.44, k); wepPitch = lerp(2.05, 1.42, k);
-          }
-        } else {
-          const k = smoothstep(0.28, 0.70, t);
-          const d = combo === 1 ? -1 : 1;
-          bodyYawOff = lerp(-0.88 * d, 0.72 * d, k); bodyPitch = 0.30;
-          rArmPitch = -1.36; rArmRoll = lerp(-1.20 * d, 0.26 * d, k); wepPitch = 2.86; wepRoll = 1.36 * d;
-          lArmPitch = -1.24; lArmRoll = lerp(-0.95 * d, 0.05 * d, k);
-        }
-      } else {
-        lArmPitch = 0.16; lArmRoll = 0.56; lForePitch = -0.36;
-        if (combo === 0) {
-          if (t < 0.28) {
-            const k = smoothstep(0, 0.28, t);
-            bodyYawOff = lerp(0.16, -0.84, k); bodyPitch = lerp(0.08, -0.06, k);
-            rArmPitch = lerp(-0.22, -1.38, k); rArmRoll = lerp(-0.56, -1.26, k); wepPitch = lerp(1.60, 2.86, k); wepRoll = lerp(0.58, 1.38, k);
-          } else if (t < 0.64) {
-            const k = smoothstep(0.28, 0.64, t);
-            bodyYawOff = lerp(-0.84, 0.58, k); bodyPitch = 0.34; bodyRoll = -0.20; headPitch = -0.14;
-            rArmPitch = -1.46; rArmRoll = lerp(-1.26, 0.18, k); rForePitch = -0.10; wepPitch = 2.90; wepRoll = 1.38;
-          } else {
-            const k = (t - 0.64) / 0.36;
-            bodyYawOff = lerp(0.58, 0.16, k); bodyPitch = lerp(0.34, 0.08, k); bodyRoll = lerp(-0.20, 0, k);
-            rArmPitch = lerp(-1.46, -0.22, k); rArmRoll = lerp(0.18, -0.56, k); rForePitch = lerp(-0.10, -0.24, k); wepPitch = lerp(2.90, 1.60, k); wepRoll = lerp(1.38, 0.58, k);
-          }
-        } else if (combo === 1) {
-          if (t < 0.26) {
-            const k = smoothstep(0, 0.26, t);
-            bodyYawOff = lerp(0.25, 0.66, k); rArmPitch = -1.40; rArmRoll = lerp(0.10, 0.48, k); wepPitch = 2.88; wepRoll = -1.38;
-          } else if (t < 0.64) {
-            const k = smoothstep(0.26, 0.64, t);
-            bodyYawOff = lerp(0.66, -0.80, k); bodyPitch = 0.34; bodyRoll = 0.20; headPitch = -0.14;
-            rArmPitch = -1.44; rArmRoll = lerp(0.48, -1.22, k); rForePitch = -0.10; wepPitch = 2.90; wepRoll = -1.38;
-          } else {
-            const k = (t - 0.64) / 0.36;
-            bodyYawOff = lerp(-0.80, 0.16, k); bodyPitch = lerp(0.34, 0.08, k); bodyRoll = lerp(0.20, 0, k);
-            rArmPitch = lerp(-1.44, -0.22, k); rArmRoll = lerp(-1.22, -0.56, k); rForePitch = lerp(-0.10, -0.24, k); wepPitch = lerp(2.90, 1.60, k); wepRoll = lerp(-1.38, 0.58, k);
-          }
-        } else {
-          if (t < 0.34) {
-            const k = smoothstep(0, 0.34, t);
-            bodyPitch = lerp(0.08, -0.16, k); bodyYawOff = lerp(0.16, -0.94, k); bodyRoll = lerp(0, 0.14, k);
-            rArmPitch = lerp(-0.22, -1.46, k); rArmRoll = lerp(-0.56, -1.34, k); rForePitch = lerp(-0.24, -0.12, k); wepPitch = lerp(1.60, 2.88, k); wepRoll = lerp(0.58, 1.38, k);
-          } else if (t < 0.68) {
-            const k = smoothstep(0.34, 0.68, t);
-            bodyPitch = lerp(-0.16, 0.38, k); bodyYawOff = lerp(-0.94, 0.56, k); bodyRoll = lerp(0.14, -0.24, k); headPitch = -0.18;
-            rArmPitch = -1.48; rArmRoll = lerp(-1.34, 0.16, k); rForePitch = -0.08; wepPitch = 2.92; wepRoll = 1.38;
-          } else {
-            const k = (t - 0.68) / 0.32;
-            bodyPitch = lerp(0.38, 0.08, k); bodyYawOff = lerp(0.56, 0.16, k); bodyRoll = lerp(-0.24, 0, k);
-            rArmPitch = lerp(-1.48, -0.22, k); rArmRoll = lerp(0.16, -0.56, k); rForePitch = lerp(-0.08, -0.24, k); wepPitch = lerp(2.92, 1.60, k); wepRoll = lerp(1.38, 0.58, k);
-          }
-        }
-      }
-    } else if (ent.state === 'stagger') {
-      bodyPitch = -0.35; rArmPitch = -0.1; lArmPitch = -0.1; lArmRoll = 0.62;
-    } else if (ent.blocking) {
-      hipY = 0.88; bodyYawOff = 0.24; bodyPitch = 0.18;
-      lLegPitch = -0.52; lKnee = 0.64; rLegPitch = 0.46; rKnee = 0.30;
-      lArmPitch = -1.55; lArmRoll = -0.28; lForePitch = -0.90;
-      rArmPitch = -0.22; rArmRoll = -0.58; rForePitch = -0.24; wepPitch = 1.56; wepRoll = 0.60;
-    } else if (grip === '2h') {
-      rArmPitch = -0.44 - Math.sin(wp) * 0.14 * moveAmp; rArmRoll = -0.20; rForePitch = -0.56; wepPitch = 1.42; wepRoll = 0.28;
-      lArmPitch = -0.68 + Math.sin(wp) * 0.10 * moveAmp; lArmRoll = -0.48; lForePitch = -0.62;
-    } else if (grip === 'dual') {
-      rArmPitch = -0.38 - Math.sin(wp) * 0.24 * moveAmp; rArmRoll = -0.44; rForePitch = -0.38; wepPitch = 1.48; wepRoll = -0.28;
-      lArmPitch = -0.38 + Math.sin(wp) * 0.24 * moveAmp; lArmRoll =  0.44; lForePitch = -0.38; offWepPitch = 1.48; offWepRoll = 0.28;
-    } else if (grip === 'staff') {
-      rArmPitch = -0.52 - Math.sin(wp) * 0.12 * moveAmp; rArmRoll = -0.44; rForePitch = -0.42; wepPitch = 1.08; wepRoll = 0.24;
-      lArmPitch = -0.36 + Math.sin(wp) * 0.18 * moveAmp; lArmRoll = 0.28; lForePitch = -0.44;
-    } else if (grip === 'bow') {
-      lArmPitch = -0.72 + Math.sin(wp) * 0.14 * moveAmp; lArmRoll = 0.34; lForePitch = -0.32;
-      rArmPitch = -0.28 - Math.sin(wp) * 0.20 * moveAmp; rArmRoll = -0.28; rForePitch = -0.42;
-    } else {
-      rArmPitch = -0.26 - Math.sin(wp) * 0.20 * moveAmp; rArmRoll = -0.64; rForePitch = -0.26; wepPitch = 1.38; wepRoll = 0.72;
-      lArmPitch = -0.32 + Math.sin(wp) * 0.18 * moveAmp; lArmRoll = 0.18;
-    }
-  } else {
-    const isTwin = ent.archetype.weapon === 'twinblades';
-    const isHalb = ent.archetype.weapon === 'halberd';
-    const isHam = ent.archetype.weapon === 'hammer';
-    if (isHam) { lLegRoll = 0.11; rLegRoll = -0.11; }
-    if (ent.state === 'dead') {
-      const k = clamp(ent.deadTimer / 0.85, 0, 1);
-      hipY = lerp(1.00, 0.18, k); bodyPitch = lerp(0, 1.50, k);
-      rArmPitch = -0.4; lArmPitch = -0.4;
-    } else if (ent.state === 'stagger') {
-      hipY = 0.78; bodyPitch = 0.38; headPitch = 0.35;
-      rArmPitch = 0.22; rArmRoll = -0.55; lArmPitch = 0.15; lArmRoll = 0.55;
-      lLegPitch = -0.55; lKnee = 1.05; bob = 0;
-    } else if (ent.state === 'backstep') {
-      const t = clamp(1 - ent.stateTimer / 0.36, 0, 1);
-      hipY = 0.88 + Math.sin(t * PI) * 0.08;
-      bodyPitch = -0.22 * Math.sin(t * PI);
-      lLegPitch = -0.45; lKnee = 0.55; rLegPitch = 0.40;
-      rArmPitch = -0.42; rArmRoll = -0.36; wepPitch = 1.38;
-      lArmPitch = ent.archetype.hasShield ? -0.96 : -0.52; lArmRoll = ent.archetype.hasShield ? -0.34 : 0.34;
-    } else if (ent.state === 'windup' && ent.atk) {
-      const t = clamp(1 - ent.stateTimer / ent.atk.wind, 0, 1);
-      const n = ent.atk.name;
-      hipY = 0.92; lLegPitch = -0.36; lKnee = 0.44; rLegPitch = 0.32;
-      if (n === 'slam' || n === 'quake' || n === 'delay') {
-        const k = n === 'delay' ? Math.pow(t, 0.45) : smoothstep(0, 1, t);
-        bodyPitch = lerp(0.06, -0.36, k);
-        rArmPitch = lerp(-0.3, -2.72, k); lArmPitch = lerp(-0.3, -2.25, k); wepPitch = lerp(1.2, 0.55, k);
-      } else if (n === 'leap') {
-        const k = smoothstep(0, 1, t);
-        hipY = lerp(0.92, 0.74, k); bodyPitch = lerp(0.06, 0.34, k);
-        rArmPitch = lerp(-0.3, -2.55, k); lArmPitch = lerp(-0.3, -1.95, k); wepPitch = lerp(1.2, 0.62, k);
-        lLegPitch = -0.68; lKnee = 0.92; rLegPitch = 0.46;
-      } else if (n === 'thrust' || n === 'doublethrust' || n === 'charge') {
-        const k = smoothstep(0, 1, t);
-        bodyYawOff = lerp(0, -0.68, k); bodyPitch = lerp(0.06, 0.22, k);
-        rArmPitch = lerp(-0.3, -0.92, k); rArmRoll = -0.42; wepPitch = 1.72;
-        if (n === 'charge') { lArmPitch = -0.82; lArmRoll = 0.36; }
-      } else if (n === 'shieldbash') {
-        const k = smoothstep(0, 1, t);
-        bodyYawOff = lerp(0, 0.56, k); bodyPitch = 0.22;
-        lArmPitch = lerp(-0.6, -1.18, k); lArmRoll = lerp(0.1, 0.32, k); lForePitch = -0.65;
-        rArmPitch = -0.12; rArmRoll = -0.48;
-      } else if (n === 'cross' || n === 'uppercut') {
-        const k = smoothstep(0, 1, t);
-        bodyYawOff = lerp(0, 0.88, k); bodyPitch = 0.14;
-        rArmPitch = lerp(-0.3, -1.05, k); rArmRoll = lerp(-0.2, 0.62, k); wepPitch = 2.55; wepRoll = -1.25;
-        offWepPitch = 2.55; offWepRoll = 1.25;
-        lArmPitch = -1.05; lArmRoll = -0.55;
-      } else if (n === 'offhand') {
-        const k = smoothstep(0, 1, t);
-        bodyYawOff = lerp(0, 0.92, k);
-        lArmPitch = lerp(-0.4, -1.35, k); lArmRoll = lerp(0.2, 1.08, k); offWepPitch = 2.65; offWepRoll = -1.30;
-      } else if (n === 'spin') {
-        bodyYawOff = lerp(0, -1.25, t);
-        rArmPitch = -1.32; rArmRoll = -1.18; wepPitch = 2.75; wepRoll = 1.32;
-        lArmPitch = -1.10; lArmRoll = 0.95; offWepPitch = 2.65; offWepRoll = -1.32;
-      } else {
-        const k = smoothstep(0, 1, t);
-        bodyYawOff = lerp(0, -1.05, k);
-        rArmPitch = lerp(-0.3, -1.38, k); rArmRoll = lerp(-0.25, -1.18, k); wepPitch = 2.68; wepRoll = 1.25;
-      }
-    } else if (ent.state === 'active' && ent.atk) {
-      const t = clamp(1 - ent.stateTimer / ent.atk.act, 0, 1);
-      const n = ent.atk.name;
-      hipY = 0.90; lLegPitch = -0.50; lKnee = 0.58; rLegPitch = 0.44;
-      if (n === 'slam' || n === 'quake' || n === 'delay' || n === 'leap') {
-        const k = smoothstep(0.0, 0.85, t);
-        bodyPitch = lerp(-0.36, 0.52, k);
-        rArmPitch = lerp(-2.72, -0.32, k); lArmPitch = lerp(-2.25, -0.38, k); wepPitch = lerp(0.55, 2.05, k);
-      } else if (n === 'doublethrust') {
-        const jab = Math.sin(t * TAU) * 0.5 + 0.5;
-        bodyYawOff = lerp(-0.55, 0.42, t); bodyPitch = 0.34;
-        rArmPitch = lerp(-0.78, -1.55, jab); rArmRoll = 0.12; wepPitch = 1.88;
-      } else if (n === 'thrust' || n === 'charge') {
-        bodyYawOff = lerp(-0.68, 0.45, t); bodyPitch = 0.36;
-        rArmPitch = -1.48; rArmRoll = 0.15; wepPitch = 1.85;
-      } else if (n === 'shieldbash') {
-        bodyYawOff = lerp(0.56, -0.45, t); bodyPitch = 0.34;
-        lArmPitch = -1.35; lArmRoll = lerp(0.32, -0.58, t); lForePitch = -0.48;
-      } else if (n === 'cross') {
-        const k = smoothstep(0.0, 0.9, t);
-        bodyYawOff = lerp(0.88, -0.78, k); bodyPitch = 0.34;
-        rArmPitch = -1.42; rArmRoll = lerp(0.62, -1.24, k); wepPitch = 2.84; wepRoll = -1.34;
-        lArmPitch = -1.38; lArmRoll = lerp(-0.55, 1.18, k); offWepPitch = 2.75; offWepRoll = 1.34;
-      } else if (n === 'uppercut') {
-        const k = smoothstep(0.0, 0.9, t);
-        bodyYawOff = lerp(0.75, -0.82, k); bodyPitch = lerp(0.32, -0.14, k);
-        rArmPitch = lerp(-0.65, -2.10, k); rArmRoll = lerp(0.45, -1.05, k); wepPitch = lerp(2.2, 1.35, k);
-      } else if (n === 'offhand') {
-        bodyYawOff = lerp(0.92, -0.95, t); bodyPitch = 0.28;
-        lArmPitch = -1.38; lArmRoll = lerp(1.08, -0.95, t); offWepPitch = 2.82; offWepRoll = -1.34;
-      } else if (n === 'spin') {
-        bodyYawOff = -1.25 + t * TAU; bodyPitch = 0.24;
-        rArmPitch = -1.40; rArmRoll = -1.22; wepPitch = 2.86; wepRoll = 1.36;
-        lArmPitch = -1.25; lArmRoll = 1.05; offWepPitch = 2.75; offWepRoll = -1.36;
-      } else {
-        bodyYawOff = lerp(-1.05, 1.18, t); bodyPitch = 0.24;
-        rArmPitch = -1.38; rArmRoll = lerp(-1.12, 1.15, t); wepPitch = 2.78; wepRoll = 1.30;
-      }
-    } else if (ent.state === 'recover' && ent.atk) {
-      const t = clamp(1 - ent.stateTimer / ent.atk.rec, 0, 1);
-      bodyPitch = lerp(0.32, 0.06, t);
-      rArmPitch = lerp(-0.65, -0.28, t); rArmRoll = lerp(0.55, -0.28, t); wepPitch = lerp(2.2, 1.38, t);
-    } else {
-      rArmPitch = (isHalb ? -0.52 : (isHam ? -0.44 : (isTwin ? -0.46 : -0.28))) - Math.sin(wp) * 0.18 * moveAmp;
-      rArmRoll = isTwin ? -0.34 : (isHam ? -0.22 : -0.28);
-      rForePitch = isHam ? -0.58 : (isTwin ? -0.36 : -0.30);
-      wepPitch = isHalb ? 1.05 : (isHam ? 1.52 : (isTwin ? 1.38 : 1.35));
-      wepRoll = isHam ? 0.28 : (isTwin ? -0.20 : -0.16);
-      lArmPitch = ent.archetype.hasShield ? -0.44 : (isHam ? -0.46 : (isTwin ? -0.42 : -0.28 + Math.sin(wp) * 0.18 * moveAmp));
-      lArmRoll = ent.archetype.hasShield ? 0.18 : (isHam ? 0.16 : (isTwin ? 0.34 : 0.24));
-      lForePitch = isHam ? -0.58 : (isTwin ? -0.38 : -0.44);
-      offWepPitch = isTwin ? 1.38 : 1.44; offWepRoll = isTwin ? 0.20 : 0.14;
-    }
-  }
-
-  // Exponential damping filter for smooth fluid motion (snap on pose resets or freeze!)
-  const p = ent.pose;
-  const targets = [
-    hipY, bodyPitch, bodyYawOff, bodyRoll, headPitch,
-    rArmPitch, rArmRoll, rForePitch, wepPitch, wepRoll,
-    lArmPitch, lArmRoll, lForePitch, offWepPitch, offWepRoll,
-    lLegPitch, rLegPitch, lKnee, rKnee, lLegRoll, rLegRoll
-  ];
-  if (!ent.poseInit || ent.snapPose || !dt) {
-    if (!frozen || !ent.poseInit) for (let i = 0; i < 21; i++) p[i] = targets[i];
-    ent.poseInit = true; ent.snapPose = false;
-  } else if (!frozen) {
-    const rate = (ent.state === 'attack' || ent.state === 'active' || ent.state === 'roll' || ent.state === 'parry') ? 22.0 : 11.5;
-    const blend = 1.0 - Math.exp(-rate * dt);
-    for (let i = 0; i < 21; i++) p[i] = lerp(p[i], targets[i], blend);
-  }
-  hipY = p[0]; bodyPitch = p[1]; bodyYawOff = p[2]; bodyRoll = p[3]; headPitch = p[4];
-  rArmPitch = p[5]; rArmRoll = p[6]; rForePitch = p[7]; wepPitch = p[8]; wepRoll = p[9];
-  lArmPitch = p[10]; lArmRoll = p[11]; lForePitch = p[12]; offWepPitch = p[13]; offWepRoll = p[14];
-  lLegPitch = p[15]; rLegPitch = p[16]; lKnee = p[17]; rKnee = p[18]; lLegRoll = p[19]; rLegRoll = p[20];
-  if (frozen) bob = 0;
-  if (!isPlayer && ent.shockTimer > 0) bodyRoll += Math.sin(time * 95) * 0.05;
-
-  const tr = frozen ? 0.65 : (!isPlayer && ent.slowTimer > 0 ? 0.78 : 1.0);
-  const tg = frozen ? 0.92 : (!isPlayer && ent.slowTimer > 0 ? 0.88 : 1.0);
-  const tb = frozen ? 1.28 : (!isPlayer && ent.slowTimer > 0 ? 1.15 : 1.0);
-
-  const sx = isPlayer ? 1.0 : ent.sx;
-  const sy = isPlayer ? 1.0 : ent.sy;
-  const sz = isPlayer ? 1.0 : ent.sz;
-  const armW = isPlayer ? 0.265 : (m.armW || 0.29);
-
-  const root = msReset();
-  m4Translate(root, root, ent.x, (hipY + bob) * sy + (ent.jumpY || 0), ent.z);
-  m4RotY(root, root, ent.yaw + bodyYawOff);
-  m4Scale(root, root, sx, sy, sz);
-
-  const tMat = msPush();
-  m4RotX(tMat, tMat, bodyPitch);
-  m4RotZ(tMat, tMat, bodyRoll);
-  renderer.submitMesh(m.torso, tMat, flash, tr, tg, tb);
-
-  const hMat = msPush();
-  m4Translate(hMat, hMat, 0, 0.65, 0);
-  m4RotX(hMat, hMat, headPitch);
-  renderer.submitMesh(m.head, hMat, flash, tr, tg, tb);
-  msPop();
-
-  const capeBase = msPush();
-  const isBow = isPlayer && grip === 'bow';
-  m4Translate(capeBase, capeBase, 0, 0.54, isBow ? -0.172 : (isPlayer ? -0.202 : -0.214));
-  const swingLag = (isPlayer && ent.state === 'attack' && !isBow) ? -bodyYawOff * 0.45 : 0;
-  const swingLift = (isPlayer && ent.state === 'attack') ? (isBow ? 0.02 : 0.20) : 0;
-  for (let s = 0; s < 6; s++) {
-    const wave = frozen ? 0 : Math.sin(time * (4.0 + moveAmp * 4.5) - s * 1.05) * (0.032 + moveAmp * 0.055);
-    const windRoll = frozen ? 0 : Math.cos(time * 2.6 - s * 0.9) * 0.018;
-    const segPitch = (s === 0 ? (0.03 + moveAmp * 0.16 + swingLift) : (s < 3 ? 0.015 : -0.02)) + wave;
-    m4RotX(capeBase, capeBase, segPitch);
-    if (Math.abs(swingLag) > 0.01) m4RotY(capeBase, capeBase, swingLag * (0.14 + s * 0.04));
-    m4RotZ(capeBase, capeBase, swingLag * (0.07 + s * 0.03) + windRoll);
-    const segMat = msPush();
-    const flare = (isBow ? 0.72 : 0.84) + s * (isBow ? 0.042 : 0.052);
-    m4Scale(segMat, segMat, flare, 1.0, 1.0);
-    renderer.submitMesh(s === 5 ? m.capeHem : m.cape, segMat, flash, tr, tg, tb);
-    msPop();
-    m4Translate(capeBase, capeBase, 0, -0.190, 0);
-  }
-  msPop();
-
-  const rArmYaw = (isBow && bowDrawK > 0.01) ? 0.60 * bowDrawK : 0;
-  const lArmYaw = (isBow && bowDrawK > 0.01) ? -0.22 * bowDrawK : 0;
-
-  // Right Arm + Articulated Gauntlet + Weapon
-  const raMat = msPush();
-  m4Translate(raMat, raMat, -armW, 0.535, 0);
-  if (rArmYaw) m4RotY(raMat, raMat, rArmYaw);
-  m4RotX(raMat, raMat, rArmPitch);
-  m4RotZ(raMat, raMat, rArmRoll);
-  renderer.submitMesh(m.armUR, raMat, flash, tr, tg, tb);
-
-  m4Translate(raMat, raMat, 0, -0.32, 0);
-  m4RotX(raMat, raMat, rForePitch);
-  renderer.submitMesh(m.armFR, raMat, flash, tr, tg, tb);
-
-  if (!isPlayer || grip !== 'bow') {
-    m4Translate(raMat, raMat, 0, -0.352, 0.046);
-    m4RotX(raMat, raMat, wepPitch);
-    m4RotZ(raMat, raMat, wepRoll);
-    if (isPlayer && grip === '1h' && ent.state !== 'attack') m4RotY(raMat, raMat, 0.42);
-    const wm = isPlayer ? ent.wepMesh : m.weapon;
-    renderer.submitMesh(wm, raMat, flash, tr, tg, tb);
-  }
-  if (ent.wepTipWorld) m4TransformPoint(ent.wepTipWorld, raMat, 0, isPlayer ? (grip === 'staff' ? 1.65 : 1.35) : 1.52, 0);
-  if (ent.wepBaseWorld) m4TransformPoint(ent.wepBaseWorld, raMat, 0, 0.18, 0);
-  msPop();
-
-  // Left Arm + Shield / Offhand Twinblade / Bow
-  const laMat = msPush();
-  m4Translate(laMat, laMat, armW, 0.535, 0);
-  if (lArmYaw) m4RotY(laMat, laMat, lArmYaw);
-  m4RotX(laMat, laMat, lArmPitch);
-  m4RotZ(laMat, laMat, lArmRoll);
-  renderer.submitMesh(m.armUL, laMat, flash, tr, tg, tb);
-
-  m4Translate(laMat, laMat, 0, -0.32, 0);
-  m4RotX(laMat, laMat, lForePitch);
-  renderer.submitMesh(m.armFL, laMat, flash, tr, tg, tb);
-
-  if (isPlayer) {
-    if (grip === 'bow') {
-      const bowSpan = (w && w.span) || 1.40;
-      m4Translate(laMat, laMat, 0, -0.35, 0.04);
-      if (bowDrawing) {
-        m4RotX(laMat, laMat, -lForePitch);
-        m4RotZ(laMat, laMat, -lArmRoll);
-        m4RotX(laMat, laMat, -lArmPitch);
-        m4RotY(laMat, laMat, -lArmYaw - bodyYawOff);
-        m4RotZ(laMat, laMat, -0.04);
-      } else {
-        m4RotX(laMat, laMat, -(lArmPitch + lForePitch) + 0.04);
-        m4RotZ(laMat, laMat, -0.34);
-      }
-      renderer.submitMesh(ent.wepMesh, laMat, flash, tr, tg, tb);
-      if (heroMeshes) {
-        const sMat = msPush();
-        m4Scale(sMat, sMat, 1.0, bowSpan, 1.0);
-        renderer.submitMesh(bowDrawing ? heroMeshes.bowStrDrawn : heroMeshes.bowStrIdle, sMat, flash, tr, tg, tb);
-        msPop();
-        if (bowDrawing && heroMeshes.nockedArrow) {
-          const aMat = msPush();
-          m4Translate(aMat, aMat, 0.012, 0.06 * bowSpan, -0.07);
-          const wc = (w && w.elem !== 'phys' && w.col) ? w.col : null;
-          const ar = wc ? lerp(1.0, wc[0], 0.36) : 1.0;
-          const ag = wc ? lerp(1.0, wc[1], 0.36) : 1.0;
-          const ab = wc ? lerp(1.0, wc[2], 0.36) : 1.0;
-          renderer.submitMesh(heroMeshes.nockedArrow, aMat, flash, ar, ag, ab);
-          msPop();
-        }
-      }
-    } else if (grip === 'dual' && heroMeshes) {
-      m4Translate(laMat, laMat, 0, -0.352, 0.046);
-      m4RotX(laMat, laMat, offWepPitch);
-      m4RotZ(laMat, laMat, offWepRoll);
-      renderer.submitMesh(heroMeshes.dualOff, laMat, flash, tr, tg, tb);
-    } else if (w && w.canBlock && heroMeshes) {
-      m4Translate(laMat, laMat, ent.blocking ? 0.036 : 0.060, ent.blocking ? -0.18 : -0.20, ent.blocking ? 0.088 : 0.056);
-      m4RotX(laMat, laMat, ent.blocking ? (-(lArmPitch + lForePitch) * 0.86 + 0.12) : (-(lArmPitch + lForePitch) * 0.72 + 0.04));
-      m4RotY(laMat, laMat, ent.blocking ? 0.10 : 0.14);
-      m4RotZ(laMat, laMat, ent.blocking ? 0.04 : -0.04);
-      renderer.submitMesh(heroMeshes.shield, laMat, flash, tr, tg, tb);
-    }
-  } else if (m.offhand) {
-    if (ent.archetype.hasShield) {
-      m4Translate(laMat, laMat, 0.072, -0.22, 0.036);
-      m4RotX(laMat, laMat, -(lArmPitch + lForePitch) * 0.72 + 0.04);
-      m4RotY(laMat, laMat, ent.state === 'active' && ent.atk && ent.atk.name === 'shieldbash' ? -0.08 : 0.42);
-      renderer.submitMesh(m.offhand, laMat, flash, tr, tg, tb);
-    } else {
-      m4Translate(laMat, laMat, 0, -0.352, 0.046);
-      m4RotX(laMat, laMat, offWepPitch);
-      m4RotZ(laMat, laMat, offWepRoll);
-      renderer.submitMesh(m.offhand, laMat, flash, tr, tg, tb);
-    }
-  }
-  msPop();
-
-  msPop();
-
-  const llMat = msPush();
-  m4Translate(llMat, llMat, 0.142, 0.0, 0);
-  m4RotX(llMat, llMat, lLegPitch);
-  m4RotZ(llMat, llMat, lLegRoll);
-  renderer.submitMesh(m.legUL, llMat, flash, tr, tg, tb);
-  m4Translate(llMat, llMat, 0, -0.47, 0);
-  m4RotX(llMat, llMat, lKnee);
-  renderer.submitMesh(m.legL, llMat, flash, tr, tg, tb);
-  msPop();
-
-  const rlMat = msPush();
-  m4Translate(rlMat, rlMat, -0.142, 0.0, 0);
-  m4RotX(rlMat, rlMat, rLegPitch);
-  m4RotZ(rlMat, rlMat, rLegRoll);
-  renderer.submitMesh(m.legUR, rlMat, flash, tr, tg, tb);
-  m4Translate(rlMat, rlMat, 0, -0.47, 0);
-  m4RotX(rlMat, rlMat, rKnee);
-  renderer.submitMesh(m.legL, rlMat, flash, tr, tg, tb);
-  msPop();
-
-  // Status effect overlays wrapped physically around enemy
-  if (!isPlayer && heroMeshes) {
-    if (frozen) {
-      const iMat = msReset();
-      m4Translate(iMat, iMat, ent.x, 0, ent.z);
-      m4Scale(iMat, iMat, sx * 1.15, sy, sz * 1.15);
-      renderer.submitMesh(heroMeshes.icePrison, iMat, 0);
-    }
-    if (vined) {
-      const vMat = msReset();
-      m4Translate(vMat, vMat, ent.x, 0, ent.z);
-      m4Scale(vMat, vMat, sx * 1.12, sy * 0.98, sz * 1.12);
-      renderer.submitMesh(heroMeshes.vineCoil, vMat, 0);
-    }
-  }
 }

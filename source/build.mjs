@@ -12,7 +12,7 @@ const outPath = path.join(rootDir, 'index.html');
 
 // Internal-only identifiers (NEVER collide with WebGL/DOM/Audio/Gamepad/window.__GAME__ APIs)
 const INTERNAL_MAP = [
-  ['MAT_CREATURE', '_M5'], ['MAT_EMISSIVE', '_M4'], ['MAT_FOGWALL', '_M6'],
+  ['MAT_CREATURE', '_M5'], ['MAT_ICE', '_M10'], ['MAT_EMISSIVE', '_M4'], ['MAT_FOGWALL', '_M6'],
   ['MAT_FABRIC', '_M3'], ['MAT_STONE', '_M0'], ['MAT_METAL', '_M1'], ['MAT_WOOD', '_M2'],
   ['addHeaterShield', '_aHS'], ['addGothicArch', '_aGA'], ['addTaperBox', '_aTB'],
   ['addRotZBox', '_aRB'], ['addCylinder', '_aCY'], ['addSphere', '_aSP'],
@@ -59,7 +59,7 @@ const INTERNAL_MAP = [
   ['accentCol', '_aCl'], ['metalCol', '_mCl'], ['darkMetal', '_dMl'], ['darkSteel', '_dSt'],
   ['clothCol', '_cCl'], ['glowCol', '_gCl'], ['offhandMesh', '_oMs'],
   ['ceilingMesh', '_cMg'], ['staticMesh', '_sMg'], ['doorMesh', '_dMg'], ['sealMesh', '_slM'],
-  ['lightShafts', '_lSh'], ['addWallTorch', '_aWT'], ['addBrazier', '_aBZ'], ['addPillar', '_aPL'],
+  ['addWallTorch', '_aWT'], ['addBrazier', '_aBZ'], ['addPillar', '_aPL'],
   ['gamepadConnected', '_gpC'], ['gamepadName', '_gpN'], ['pointerLocked', '_pLk'],
   ['lastInputMode', '_lIM'], ['stickNavCooldown', '_sNC'], ['applyDeadzone', '_aDZ'],
   ['parryPressed', '_pPr'], ['blockPressed', '_bPr'], ['lockToggle', '_lTg'],
@@ -106,18 +106,25 @@ const BUILTIN_MAP = [
   ['Float32Array', '_F3'], ['Uint8Array', '_U8']
 ];
 
-const GLSL_MAP = [
-  ['vShadowPos', 'vS'], ['vWNorm', 'vN'], ['vWPos', 'vP'], ['vCol', 'vC'], ['vMat', 'vM'],
-  ['sampleShadow', 'sS'], ['bumpNormal', 'bN'], ['evalPBR', 'eP'], ['vnoise', 'vN0'],
-  ['hash31', 'h3'], ['puddleMask', 'pM'], ['floorGrime', 'fG'], ['cornerAO', 'cA'],
-  ['wallDist', 'wD'], ['isFloor', 'iF'], ['tonemap', 'tM'], ['lockedFog', 'lF'], ['openFog', 'oF'],
-  ['ignNoise', 'iN'], ['linDepth', 'lD'], ['calcSSAO', 'cO'], ['stoneFade', 'sF'],
-  ['mossNoise', 'mN'], ['mossMask', 'mM'], ['waterAmt', 'wA'], ['detailFade', 'dF'],
-  ['brushCoord', 'bC'], ['edgeWear', 'eW'], ['edgeChip', 'eC'], ['tileTint', 'tT'],
-  ['crossWeave', 'cW'], ['aspectRad', 'aR'], ['distFade', 'dT'],
-  ['crackZone', 'ckZ'], ['geomRough', 'gmR'], ['specAtten', 'spA'],
-  ['sootPatch', 'stP'], ['oxMask', 'oxM'], ['bEdge', 'bdE']
-];
+const GLSL_MAP = [['vnoise', 'vN'], ['hash31', 'h3']];
+
+// 7 bits per character: safe in UTF-8, 14% smaller than base64. The six characters an inline
+// template literal cannot hold travel together with the following value inside one 2-byte character.
+const ILLEGAL = [0, 13, 96, 92, 36, 60];
+function pack7(data) {
+  const vals = [];
+  let acc = 0, bits = 0, out = '';
+  for (const b of data) {
+    acc = (acc << 8) | b; bits += 8;
+    while (bits >= 7) { bits -= 7; vals.push((acc >> bits) & 127); acc &= (1 << bits) - 1; }
+  }
+  if (bits) vals.push((acc << (7 - bits)) & 127);
+  for (let i = 0; i < vals.length; i++) {
+    const k = ILLEGAL.indexOf(vals[i]);
+    out += String.fromCharCode(k < 0 ? vals[i] : 1024 | k << 7 | (vals[++i] || 0));
+  }
+  return out;
+}
 
 const isWord = (c) => /[A-Za-z0-9_$]/.test(c);
 
@@ -129,7 +136,8 @@ function compactGlsl(tpl) {
     .filter(Boolean)
     .join(' ');
   for (const [k, v] of GLSL_MAP) body = body.replace(new RegExp('\\b' + k + '\\b', 'g'), v);
-  body = body.replace(/\s*([=+\-*/<>!&|?:,;{}()[\]])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+  body = body.replace(/\s*([=+\-*/<>!&|?:,;{}()[\]])\s*/g, '$1').replace(/\s+/g, ' ').trim()
+    .replace(/(\d\.)0+(?![\d.])/g, '$1').replace(/(?<![\w.])0(\.\d)/g, '$1');
   return first + '\n' + body;
 }
 
@@ -163,7 +171,7 @@ function minifyJs(code) {
         if (c === '`') { i++; break; }
         tpl += c; i++;
       }
-      pass1 += (tpl.includes('#version 300 es') ? compactGlsl(tpl) : tpl) + '`';
+      pass1 += (tpl.includes('#version 300 es') || tpl.includes('//glsl') ? compactGlsl(tpl) : tpl) + '`';
       continue;
     }
     pass1 += ch; i++;
@@ -260,17 +268,15 @@ const tpl = compactHtml(fs.readFileSync(tplPath, 'utf8'));
 // Pack minified CSS + body HTML + JS via standard deflate-raw + native browser DecompressionStream (works offline on file://, zero deps, no eval!)
 const cssM = tpl.match(/<style>([\s\S]*?)<\/style>/);
 const bodyM = tpl.match(/<body>([\s\S]*?)<script>\s*\/\*__BUNDLE_JS__\*\/\s*<\/script><\/body>/);
-let finalHtml;
-if (cssM && bodyM) {
-  const payload = `${cssM[1]}\x1f${bodyM[1]}\x1f${jsMin}`;
-  const deflatedB64 = zlib.deflateRawSync(Buffer.from(payload, 'utf8'), { level: 9 }).toString('base64');
-  const headClean = tpl.slice(0, tpl.indexOf('<body>')).replace(/<style>[\s\S]*?<\/style>/, '');
-  finalHtml = `${headClean}<body style="margin:0;background:#050609"><script>(async()=>{const b=Uint8Array.from(atob('${deflatedB64}'),c=>c.charCodeAt(0)),t=(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\\x1f'),s=document.createElement('style'),e=document.createElement('script');s.textContent=t[0];document.head.appendChild(s);document.body.innerHTML=t[1];e.textContent=t[2];document.body.appendChild(e)})();</script></body></html>`;
-} else {
-  const deflatedB64 = zlib.deflateRawSync(Buffer.from(jsMin, 'utf8'), { level: 9 }).toString('base64');
-  const loader = `(async()=>{const b=Uint8Array.from(atob('${deflatedB64}'),c=>c.charCodeAt(0)),s=new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))),e=document.createElement('script');e.textContent=await s.text();document.body.appendChild(e)})();`;
-  finalHtml = tpl.replace('/*__BUNDLE_JS__*/', () => loader);
-}
+if (!cssM || !bodyM) throw new Error('template.html: <style> or bundle placeholder not found');
+const raw = zlib.deflateRawSync(Buffer.from(`${cssM[1]}\x1f${bodyM[1]}\x1f${jsMin}`, 'utf8'), { level: 9 });
+const headClean = tpl.slice(0, tpl.indexOf('<body>')).replace(/<style>[\s\S]*?<\/style>/, '');
+const finalHtml = headClean + '<body style="margin:0;background:#050609"><script>(async()=>{'
+  + `let a=0,n=0,k=0;const b=new Uint8Array(${raw.length}),p=v=>{a=a<<7|v;n+=7;if(n>7)b[k++]=a>>(n-=8)};`
+  + 'for(const c of `' + pack7(raw) + '`){const x=c.charCodeAt();x>1023?(p([0,13,96,92,36,60][x>>7&7]),p(x&127)):p(x)}'
+  + "const t=(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()).split('\\x1f'),"
+  + "s=document.createElement('style'),e=document.createElement('script');s.textContent=t[0];document.head.appendChild(s);document.body.innerHTML=t[1];"
+  + 'e.textContent=t[2];document.body.appendChild(e)})();</script></body></html>';
 
 fs.writeFileSync(outPath, finalHtml, 'utf8');
 const bytes = Buffer.byteLength(finalHtml, 'utf8');
@@ -279,5 +285,5 @@ console.log(`Built ${outPath}`);
 console.log(`Modules (${files.length}): ${files.join(', ')}`);
 console.log(`Plain minified HTML: ${plainBytes} bytes (${(plainBytes / 1024).toFixed(2)} KB)`);
 console.log(`Final single-file index.html size: ${bytes} bytes (${(bytes / 1024).toFixed(2)} KB)`);
-if (bytes >= 102400) console.warn('WARNING: Exceeds 100 KB target!');
-else console.log('SIZE GATE PASSED: Under 100 KB!');
+if (bytes >= 102400) { console.error('ERROR: size gate failed (100 KB)'); process.exit(1); }
+console.log('SIZE GATE PASSED: Under 100 KB!');
